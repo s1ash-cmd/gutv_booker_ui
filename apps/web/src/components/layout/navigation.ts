@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Home,
   Megaphone,
+  MessageSquare,
   Package,
   Users,
 } from "lucide-react";
@@ -27,6 +28,7 @@ export const ADMIN_NAV_ITEMS = [
   { name: "Все бронирования", href: "/dashboard/bookings", icon: Calendar },
   { name: "Оборудование", href: "/dashboard/equipment", icon: Package },
   { name: "Пользователи", href: "/dashboard/users", icon: Users },
+  { name: "Обращения", href: "/dashboard/feedback", icon: MessageSquare },
 ];
 
 export function getInitials(login: string) {
