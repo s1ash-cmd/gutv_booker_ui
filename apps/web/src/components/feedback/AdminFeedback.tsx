@@ -38,8 +38,8 @@ const filters = [
   ["CLOSED", "Закрытые"],
 ] as const;
 
-export function AdminFeedback() {
-  const [selectedId, setSelectedId] = useState<number>();
+export function AdminFeedback({ initialId }: { initialId?: number }) {
+  const [selectedId, setSelectedId] = useState(initialId);
   const [statusFilter, setStatusFilter] = useState<"all" | FeedbackStatus>(
     "all",
   );
@@ -95,15 +95,23 @@ export function AdminFeedback() {
 
       {selectedId !== undefined ? (
         <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="mb-3 -ml-2"
-            onClick={() => setSelectedId(undefined)}
-          >
-            <ArrowLeft aria-hidden="true" /> Все обращения
-          </Button>
+          {initialId === undefined ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="mb-3 -ml-2"
+              onClick={() => setSelectedId(undefined)}
+            >
+              <ArrowLeft aria-hidden="true" /> Все обращения
+            </Button>
+          ) : (
+            <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
+              <Link href="/dashboard/feedback">
+                <ArrowLeft aria-hidden="true" /> Все обращения
+              </Link>
+            </Button>
+          )}
           {detail.error ? (
             <ErrorMessage message={detail.error} onRetry={detail.reload} />
           ) : selected ? (

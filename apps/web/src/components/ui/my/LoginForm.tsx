@@ -77,7 +77,11 @@ export function LoginForm() {
       });
 
       const next = new URLSearchParams(window.location.search).get("next");
-      router.push(next === "/feedback" ? "/feedback" : "/");
+      const feedbackReturn =
+        next &&
+        (next === "/feedback" ||
+          /^\/dashboard\/feedback(?:\?id=[1-9]\d{0,9})?$/.test(next));
+      router.push(feedbackReturn ? next : "/");
     } catch (error) {
       if (!(error instanceof Error && error.name === "SessionChangedError")) {
         // Failed cleanup must not clear a newer login or claim the server session

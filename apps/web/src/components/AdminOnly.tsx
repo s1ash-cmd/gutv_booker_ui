@@ -5,16 +5,23 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 
-export function AdminOnly({ children }: { children: React.ReactNode }) {
+export function AdminOnly({
+  children,
+  loginHref,
+}: {
+  children: React.ReactNode;
+  loginHref?: string;
+}) {
   const { user, isLoading } = useAuth();
   const router = useRouter();
+  const isSignedIn = user !== null;
   const isAdmin = user?.role === "Admin";
 
   useEffect(() => {
     if (!isLoading && !isAdmin) {
-      router.replace("/");
+      router.replace(!isSignedIn && loginHref ? loginHref : "/");
     }
-  }, [isLoading, isAdmin, router]);
+  }, [isLoading, isAdmin, isSignedIn, loginHref, router]);
 
   if (isLoading) {
     return (
