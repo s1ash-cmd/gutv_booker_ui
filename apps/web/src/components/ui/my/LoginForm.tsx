@@ -4,9 +4,10 @@ import { Eye, EyeOff } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import LogoDark from "@/assets/favicon-dark.svg";
 import LogoLight from "@/assets/favicon-light.svg";
+import { PasswordResetDialog } from "@/components/auth/PasswordResetDialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -16,6 +17,9 @@ import { authApi } from "@/lib/authApi";
 import { userApi } from "@/lib/userApi";
 
 export function LoginForm() {
+  const loginForm = useRef<HTMLFormElement>(null);
+  const [loginValue, setLoginValue] = useState("");
+  const [showReset, setShowReset] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
@@ -127,7 +131,7 @@ export function LoginForm() {
             />
           </div>
 
-          <form onSubmit={onSubmit} className="space-y-4">
+          <form ref={loginForm} onSubmit={onSubmit} className="space-y-4">
             {errors.form && (
               <div
                 className="text-sm md:text-base lg:text-lg text-destructive bg-destructive/10 p-3 rounded-md border border-destructive/20"
@@ -147,7 +151,11 @@ export function LoginForm() {
                 type="text"
                 placeholder="Ваш логин"
                 autoComplete="username"
-                onChange={() => clearError("login")}
+                value={loginValue}
+                onChange={(event) => {
+                  setLoginValue(event.target.value);
+                  clearError("login");
+                }}
                 className={`md:text-base lg:text-lg ${errors.login ? "border-destructive" : ""}`}
                 disabled={isLoading}
                 aria-invalid={Boolean(errors.login)}
@@ -216,6 +224,30 @@ export function LoginForm() {
               {isLoading ? "Загрузка..." : "Войти"}
             </Button>
           </form>
+          <div className="mt-2 text-center">
+            <Button
+              type="button"
+              variant="link"
+              className="dark:text-blue-300"
+              disabled={isLoading}
+              onClick={() => setShowReset(true)}
+            >
+              Сбросить пароль
+            </Button>
+          </div>
+          {showReset && (
+            <PasswordResetDialog
+              initialLogin={loginValue}
+              onClose={() => setShowReset(false)}
+              onReset={(login) => {
+                loginForm.current?.reset();
+                setLoginValue(login);
+                setErrors({});
+                setShowPassword(false);
+                setShowReset(false);
+              }}
+            />
+          )}
 
           <div className="text-center mt-6 text-sm md:text-base lg:text-lg">
             <span className="text-muted-foreground">Нет аккаунта? </span>

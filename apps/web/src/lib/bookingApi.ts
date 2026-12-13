@@ -211,7 +211,7 @@ export const bookingApi = {
       .map(mapCalendarBooking)
       .filter(
         (booking) =>
-          (booking.status === "Pending" || booking.status === "Approved") &&
+          ["Pending", "Approved", "Completed"].includes(booking.status) &&
           bookingOverlapsRange(booking, startIso, endIso),
       );
   },

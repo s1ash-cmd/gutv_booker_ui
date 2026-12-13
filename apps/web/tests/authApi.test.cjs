@@ -632,3 +632,50 @@ test("GraphQL requests send cookies so the API can set and read the refresh cook
   assert.equal(requests[0].init.credentials, "include");
   assert.equal(requests[0].init.headers.Authorization, "Bearer access");
 });
+
+test("reset uses only the one-time token and never starts a session", async () => {
+  const { tab, values } = environment({ signedIn: false });
+  const calls = [];
+  const { authApi } = tab(async (query, variables, options) => {
+    calls.push({ query, variables, options });
+    if (query.includes("requestPasswordReset("))
+      return {
+        requestPasswordReset: { token: "one-time", reference: "ABCD1234" },
+      };
+    if (query.includes("passwordResetStatus("))
+      return { passwordResetStatus: "APPROVED" };
+    return { resetPassword: true };
+  });
+  const ticket = await authApi.requestPasswordReset("owner");
+  assert.equal(await authApi.passwordResetStatus(ticket.token), "APPROVED");
+  await authApi.resetPassword(ticket.token, "new-password");
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(calls.map((call) => call.variables))),
+    [
+      { login: "owner" },
+      { token: "one-time" },
+      { token: "one-time", newPassword: "new-password" },
+    ],
+  );
+  assert.match(calls[2].query, /resetPassword\(/);
+  for (const { query, options } of calls) {
+    assert.doesNotMatch(query, /one-time|new-password/);
+    assert.equal(options?.token, undefined);
+  }
+  assert.deepEqual([...values], [["auth_session_id", "session-old"]]);
+});
+
+test("profile password change authenticates and preserves the current session", async () => {
+  const { tab } = environment();
+  const { authApi } = tab(async (query, variables, options) => {
+    if (isRefresh(query)) return refreshed("current");
+    assert.match(query, /changePassword\(/);
+    assert.equal(tokenName(options.token), "current");
+    assert.equal(variables.currentPassword, "old-password");
+    assert.equal(variables.newPassword, "new-password");
+    return { changePassword: true };
+  });
+  const session = authApi.readSession();
+  await authApi.changePassword("old-password", "new-password");
+  assert.deepEqual(authApi.readSession(), session);
+});

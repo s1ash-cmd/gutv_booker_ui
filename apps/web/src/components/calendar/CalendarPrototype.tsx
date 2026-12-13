@@ -386,6 +386,10 @@ export function CalendarPrototype({
                 <span className="size-3 rounded-sm border border-dashed border-muted-foreground" />
                 Ожидает
               </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-3 rounded-sm border border-booking-completed/50 bg-booking-completed/10" />
+                Завершено
+              </span>
               {keepTimeline && loading && !error && (
                 <output>Загружаем неделю…</output>
               )}

@@ -2,6 +2,7 @@ import { addDays, format, isToday, isWeekend } from "date-fns";
 import { ru } from "date-fns/locale";
 import { Fragment, useLayoutEffect, useRef } from "react";
 import type { BookingCalendarItemDto } from "@/app/models/booking/booking";
+import { bookingStatusNames } from "@/lib/bookingPresentation";
 import { cn } from "@/lib/utils";
 
 export type CalendarUnit = {
@@ -129,7 +130,9 @@ export function EquipmentWeek({
       "rounded-md border px-1.5 text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-primary",
       booking.status === "Pending"
         ? "border-dashed border-muted-foreground bg-background"
-        : "border-border bg-secondary",
+        : booking.status === "Completed"
+          ? "border-booking-completed/50 bg-booking-completed/10"
+          : "border-border bg-secondary",
       selectedId === booking.id &&
         "bg-primary/10 ring-1 ring-inset ring-primary",
     );
@@ -261,8 +264,8 @@ export function EquipmentWeek({
                                 aria-pressed={selectedId === booking.id}
                                 disabled={busy}
                                 onClick={() => onSelect(booking.id)}
-                                title={`${booking.userName} · ${formatBookingPeriod(booking)}`}
-                                aria-label={`${booking.userName}, ${slotText(booking, day)}`}
+                                title={`${bookingStatusNames[booking.status]} · ${booking.userName} · ${formatBookingPeriod(booking)}`}
+                                aria-label={`${bookingStatusNames[booking.status]}, ${booking.userName}, ${slotText(booking, day)}`}
                                 className={cn(
                                   "block min-h-5 w-full truncate",
                                   bookingClass(booking),
@@ -285,8 +288,8 @@ export function EquipmentWeek({
                             aria-pressed={selectedId === booking.id}
                             disabled={busy}
                             onClick={() => onSelect(booking.id)}
-                            title={`${booking.userName} · ${formatBookingPeriod(booking)}`}
-                            aria-label={`${booking.userName}, ${formatBookingPeriod(booking)}`}
+                            title={`${bookingStatusNames[booking.status]} · ${booking.userName} · ${formatBookingPeriod(booking)}`}
+                            aria-label={`${bookingStatusNames[booking.status]}, ${booking.userName}, ${formatBookingPeriod(booking)}`}
                             className={cn(
                               "@container pointer-events-auto absolute h-8 min-w-[7px] truncate text-left",
                               bookingClass(booking),

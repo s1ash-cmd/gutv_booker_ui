@@ -1,5 +1,6 @@
 import { Clock, Package, User } from "lucide-react";
 import type { BookingCalendarItemDto } from "@/app/models/booking/booking";
+import { bookingStatusNames } from "@/lib/bookingPresentation";
 
 export function CalendarBookingCard({
   booking,
@@ -22,8 +23,8 @@ export function CalendarBookingCard({
               : "Контакт не указан"}
           </div>
         </div>
-        <span className="rounded-full bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary">
-          {booking.status === "Pending" ? "Ожидает" : "Одобрено"}
+        <span className="rounded-full bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary dark:text-blue-300">
+          {bookingStatusNames[booking.status]}
         </span>
       </div>
 

@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { bookingApi } from "@/lib/bookingApi";
+import { bookingForms, pluralize } from "@/lib/bookingPresentation";
 import { cn } from "@/lib/utils";
 
 function getBookingDates(booking: BookingCalendarItemDto) {
@@ -158,8 +159,7 @@ export default function CalendarPage() {
               Календарь бронирований
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Видны активные заявки, чтобы быстро понять занятость и связаться с
-              человеком.
+              Выберите день, чтобы увидеть активные и завершённые бронирования.
             </p>
           </div>
 
@@ -245,6 +245,7 @@ export default function CalendarPage() {
                           key={booking.id}
                           className="truncate rounded-md bg-secondary px-2 py-1 text-[11px] font-medium"
                         >
+                          {booking.status === "Completed" && "✓ "}
                           {booking.userName}:{" "}
                           {booking.equipment[0]?.modelName ?? booking.reason}
                         </div>
@@ -269,7 +270,7 @@ export default function CalendarPage() {
                   {format(selectedDay, "d MMMM yyyy", { locale: ru })}
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  {selectedBookings.length || "Нет"} активных бронирований
+                  {pluralize(selectedBookings.length, bookingForms)}
                 </p>
               </div>
             </div>

@@ -566,3 +566,28 @@ test("direct booking creation sends model IDs without display names", async () =
   ]);
   assert.equal(harness.calls[0].variables.input.comment, null);
 });
+
+test("calendar keeps completed bookings and excludes cancellations and other dates", async () => {
+  const { bookingApi } = apiHarness({
+    calendarBookings: [
+      ...["Pending", "Approved", "Completed", "Cancelled"].map((status) => ({
+        ...graphqlBooking,
+        status,
+      })),
+      {
+        ...graphqlBooking,
+        status: "Completed",
+        endTime: "2026-10-10T10:00:00Z",
+      },
+    ],
+  });
+  const result = await bookingApi.get_calendar(
+    "2026-10-10T10:00:00Z",
+    "2026-10-10T12:00:00Z",
+  );
+  assert.deepEqual(plain(result.map((item) => item.status)), [
+    "Pending",
+    "Approved",
+    "Completed",
+  ]);
+});

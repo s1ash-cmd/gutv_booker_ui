@@ -6,15 +6,18 @@ import {
   Copy,
   ExternalLink,
   KeyRound,
+  LockKeyhole,
   Shield,
   Unlink,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import type {
   TelegramLinkCodeResponse,
   UserResponseDto,
 } from "@/app/models/user/user";
+import { PasswordForm } from "@/components/auth/PasswordForm";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { AvatarEditor } from "@/components/profile/AvatarEditor";
 import { ProfileHeader } from "@/components/profile/ProfileHeader";
@@ -62,6 +65,8 @@ function ProfileContent() {
   const [telegramCode, setTelegramCode] =
     useState<TelegramLinkCodeResponse | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [showPasswordDialog, setShowPasswordDialog] = useState(false);
+  const [sessionsVersion, setSessionsVersion] = useState(0);
   const [showAvatarDialog, setShowAvatarDialog] = useState(false);
   const [copied, setCopied] = useState(false);
   const requestVersion = useRef(0);
@@ -211,6 +216,19 @@ function ProfileContent() {
             label="Доступ к Ronin"
             value={hasRoninAccess(userData.role) ? "Есть" : "Нет"}
           />
+          <ProfileRow
+            icon={<LockKeyhole />}
+            label="Пароль"
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowPasswordDialog(true)}
+              >
+                Сменить пароль
+              </Button>
+            }
+          />
           <ProfileLinkRow
             href="/dashboard/bookings/my"
             icon={<CalendarDays />}
@@ -243,8 +261,27 @@ function ProfileContent() {
             )
           }
         />
-        <SessionsPanel />
+        <SessionsPanel key={sessionsVersion} />
       </div>
+      <Dialog open={showPasswordDialog} onOpenChange={setShowPasswordDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Сменить пароль</DialogTitle>
+            <DialogDescription>
+              Вы останетесь в аккаунте на этом устройстве. Остальные сеансы
+              завершатся.
+            </DialogDescription>
+          </DialogHeader>
+          <PasswordForm
+            login={userData.login}
+            onSaved={() => {
+              setShowPasswordDialog(false);
+              setSessionsVersion((version) => version + 1);
+              toast.success("Пароль изменён");
+            }}
+          />
+        </DialogContent>
+      </Dialog>
       <AvatarEditor
         user={userData}
         open={showAvatarDialog}

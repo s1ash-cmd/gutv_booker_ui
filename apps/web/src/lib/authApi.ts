@@ -391,7 +391,58 @@ export type RegisterInput = {
   joinYear: number;
 };
 
+export type PasswordResetTicket = {
+  token: string;
+  reference: string;
+  expiresAt: string;
+};
+export type PasswordResetStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "REJECTED"
+  | "EXPIRED";
+
 export const authApi = {
+  async requestPasswordReset(login: string) {
+    const data = await graphqlRequest<{
+      requestPasswordReset: PasswordResetTicket;
+    }>(
+      `mutation RequestPasswordReset($login: String!) {
+        requestPasswordReset(login: $login) { token reference expiresAt }
+      }`,
+      { login },
+    );
+    return data.requestPasswordReset;
+  },
+
+  async passwordResetStatus(token: string) {
+    const data = await graphqlRequest<{
+      passwordResetStatus: PasswordResetStatus;
+    }>(
+      `query PasswordResetStatus($token: String!) {
+        passwordResetStatus(token: $token)
+      }`,
+      { token },
+    );
+    return data.passwordResetStatus;
+  },
+
+  resetPassword: (token: string, newPassword: string) =>
+    graphqlRequest<{ resetPassword: boolean }>(
+      `mutation ResetPassword($token: String!, $newPassword: String!) {
+        resetPassword(token: $token, newPassword: $newPassword)
+      }`,
+      { token, newPassword },
+    ),
+
+  changePassword: (currentPassword: string, newPassword: string) =>
+    authenticatedGraphqlRequest<{ changePassword: boolean }>(
+      `mutation ChangePassword($currentPassword: String!, $newPassword: String!) {
+        changePassword(currentPassword: $currentPassword, newPassword: $newPassword)
+      }`,
+      { currentPassword, newPassword },
+    ),
+
   login: (login: string, password: string) =>
     signIn(
       "login",
