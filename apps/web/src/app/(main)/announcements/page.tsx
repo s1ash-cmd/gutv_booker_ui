@@ -1,9 +1,17 @@
 "use client";
 
-import { Loader2, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
+import {
+  ImagePlus,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Send,
+  Trash2,
+} from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import { PhotoPicker } from "@/components/photos/PhotoPicker";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { type Announcement, announcementApi } from "@/lib/announcementApi";
+import { getApiResourceUrl } from "@/lib/api";
 
 const formatDate = (value: string) =>
   new Date(value).toLocaleString("ru-RU", {
@@ -41,6 +50,9 @@ export default function AnnouncementsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [photo, setPhoto] = useState<Blob | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState("");
@@ -53,6 +65,7 @@ export default function AnnouncementsPage() {
     key: string;
     title: string;
     body: string;
+    photo: Blob | null;
   } | null>(null);
   const publishingRef = useRef(false);
   const generation = useRef(0);
@@ -123,6 +136,16 @@ export default function AnnouncementsPage() {
     }
   }
 
+  useEffect(() => {
+    if (!photo) {
+      setPhotoPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(photo);
+    setPhotoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
+
   function showPreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!title.trim() || !body.trim()) return;
@@ -141,22 +164,26 @@ export default function AnnouncementsPage() {
       if (
         !submission.current ||
         submission.current.title !== cleanTitle ||
-        submission.current.body !== cleanBody
+        submission.current.body !== cleanBody ||
+        submission.current.photo !== photo
       ) {
         submission.current = {
           key: crypto.randomUUID(),
           title: cleanTitle,
           body: cleanBody,
+          photo,
         };
       }
       await announcementApi.publish(
         cleanTitle,
         cleanBody,
         submission.current.key,
+        photo,
       );
       submission.current = null;
       setTitle("");
       setBody("");
+      setPhoto(null);
       setPreview(false);
       setFormOpen(false);
       setSuccess(
@@ -269,6 +296,12 @@ export default function AnnouncementsPage() {
                   <p className="whitespace-pre-wrap wrap-anywhere leading-relaxed">
                     {body.trim()}
                   </p>
+                  {photoPreview && (
+                    <AnnouncementPhoto
+                      src={photoPreview}
+                      title={title.trim()}
+                    />
+                  )}
                   <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
                     Объявление появится на сайте и отправится всем участникам с
                     привязанным Telegram, кроме заблокированных.
@@ -290,7 +323,7 @@ export default function AnnouncementsPage() {
                       disabled={publishing}
                       onClick={() => setPreview(false)}
                     >
-                      Изменить текст
+                      Изменить объявление
                     </Button>
                   </div>
                 </div>
@@ -326,6 +359,45 @@ export default function AnnouncementsPage() {
                       {body.length}/3000
                     </p>
                   </div>
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium">Фото (необязательно)</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setPhotoPickerOpen(true)}
+                    >
+                      <ImagePlus className="size-4" />{" "}
+                      {photo ? "Заменить фото" : "Добавить фото"}
+                    </Button>
+                    {photoPreview && (
+                      <div className="space-y-2">
+                        <AnnouncementPhoto
+                          src={photoPreview}
+                          title={title.trim() || "Фото объявления"}
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setPhoto(null)}
+                        >
+                          <Trash2 className="size-4" /> Убрать фото
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  <PhotoPicker
+                    open={photoPickerOpen}
+                    onOpenChange={setPhotoPickerOpen}
+                    title="Фото объявления"
+                    description="Выберите фотографию. Её можно повернуть или обрезать перед публикацией."
+                    maxFiles={1}
+                    onSave={(file) => {
+                      setPhoto(file);
+                      setPublishError("");
+                    }}
+                  />
                   <p className="text-sm text-muted-foreground">
                     Также можно опубликовать через команду /announce в
                     Telegram-боте.
@@ -419,6 +491,14 @@ export default function AnnouncementsPage() {
                   <p className="whitespace-pre-wrap wrap-anywhere leading-relaxed">
                     {item.body}
                   </p>
+                  {item.photoUrl && (
+                    <div className="mt-4">
+                      <AnnouncementPhoto
+                        src={getApiResourceUrl(item.photoUrl)}
+                        title={item.title}
+                      />
+                    </div>
+                  )}
                 </article>
               ))}
               {hasMore && (
@@ -492,5 +572,25 @@ export default function AnnouncementsPage() {
         </>
       )}
     </main>
+  );
+}
+
+function AnnouncementPhoto({ src, title }: { src: string; title: string }) {
+  return (
+    <a
+      href={src}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`Открыть фото: ${title}`}
+      className="block"
+    >
+      {/* biome-ignore lint/performance/noImgElement: Photos use API URLs and local blob previews, like equipment photos. */}
+      <img
+        src={src}
+        alt={title}
+        loading="lazy"
+        className="max-h-[32rem] w-auto max-w-full rounded-lg object-contain"
+      />
+    </a>
   );
 }
