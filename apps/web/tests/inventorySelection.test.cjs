@@ -33,6 +33,7 @@ writeFileSync(
       path.join(root, "src/components/equipment/InventorySelection.tsx"),
       path.join(root, "src/components/equipment/InventoryPickerDialog.tsx"),
       path.join(root, "src/hooks/use-equipment-booking.ts"),
+      path.join(root, "src/hooks/use-catalog-availability.ts"),
       path.join(root, "src/lib/dateFormat.ts"),
     ],
   }),
@@ -811,4 +812,66 @@ test("failed quick booking can be retried and guests are sent to login", async (
   await guest.click();
   assert.deepEqual(guest.routes, ["/login"]);
   assert.deepEqual(guest.requests, []);
+});
+
+test("catalog checks one Moscow interval and ignores obsolete availability responses", async () => {
+  const harness = createHookHarness();
+  const requests = [];
+  const catalog = { exports: {} };
+  vm.runInNewContext(
+    readFileSync(
+      path.join(compiled, "hooks/use-catalog-availability.js"),
+      "utf8",
+    ),
+    {
+      module: catalog,
+      exports: catalog.exports,
+      window: new EventTarget(),
+      require(name) {
+        if (name === "react") return harness.react;
+        if (name === "@/lib/dateFormat") return dateFormatModule.exports;
+        if (name === "@/lib/equipmentApi")
+          return {
+            equipmentApi: {
+              get_availability_counts(start, end) {
+                const request = deferred();
+                requests.push({ start, end, ...request });
+                return request.promise;
+              },
+            },
+          };
+        throw new Error(name);
+      },
+    },
+  );
+  let period = { startTime: "", endTime: "" };
+  let editingId = null;
+  harness.mount(() =>
+    catalog.exports.useCatalogAvailability(period, "1", editingId),
+  );
+  assert.equal(requests.length, 0);
+  period = { startTime: "2030-12-31T23:00", endTime: "2031-01-01T01:00" };
+  harness.rerender();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].start, "2030-12-31T20:00:00.000Z");
+  assert.equal(requests[0].end, "2030-12-31T22:00:00.000Z");
+  period = { ...period, endTime: "2031-01-01T04:00" };
+  harness.rerender();
+  assert.equal(harness.view.checking, true);
+  requests[1].resolve(new Map([[1, 2]]));
+  await harness.settle();
+  requests[0].resolve(new Map([[1, 5]]));
+  await harness.settle();
+  assert.equal(harness.view.counts.get(1), 2);
+  editingId = 42;
+  harness.rerender();
+  assert.equal(harness.view.counts, undefined);
+  requests[2].reject(new Error("offline"));
+  await harness.settle();
+  assert.equal(harness.view.counts, null);
+  harness.act((view) => view.retry());
+  requests[3].resolve(new Map());
+  await harness.settle();
+  assert.equal(harness.view.counts.size, 0);
+  harness.unmount();
 });

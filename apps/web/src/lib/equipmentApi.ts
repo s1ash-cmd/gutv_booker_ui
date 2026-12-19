@@ -40,6 +40,20 @@ function buildEquipmentInputVariables(data: CreateEqModelRequestDto) {
 }
 
 export const equipmentApi = {
+  get_availability_counts: async (start: string, end: string) => {
+    const { equipmentAvailabilityCounts } = await authenticatedGraphqlRequest<{
+      equipmentAvailabilityCounts: { modelId: number; count: number }[];
+    }>(
+      `query EquipmentAvailabilityCounts($start: DateTime!, $end: DateTime!) {
+        equipmentAvailabilityCounts(start: $start, end: $end) { modelId count }
+      }`,
+      { start, end },
+    );
+    return new Map(
+      equipmentAvailabilityCounts.map(({ modelId, count }) => [modelId, count]),
+    );
+  },
+
   get_inventory_counts: async (): Promise<Record<number, number>> => {
     const response = await graphqlRequest<{
       equipmentModelsWithItems: { id: number; items: { id: number }[] }[];

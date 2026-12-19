@@ -10,8 +10,10 @@ import {
   type EquipmentCategory,
 } from "@/app/models/equipment/equipment";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import { CatalogDates } from "@/components/equipment/CatalogDates";
 import { InventoryPickerDialog } from "@/components/equipment/InventoryPickerDialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -21,7 +23,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuth } from "@/contexts/AuthContext";
-import { useCartCore } from "@/contexts/CartContext";
+import { useCart } from "@/contexts/CartContext";
+import { useCatalogAvailability } from "@/hooks/use-catalog-availability";
 import { useEquipmentBooking } from "@/hooks/use-equipment-booking";
 import { equipmentApi } from "@/lib/equipmentApi";
 import {
@@ -85,8 +88,24 @@ export default function HomePage() {
   >(null);
   const requestIdRef = useRef(0);
   const { user, isAuth, isLoading: isAuthLoading } = useAuth();
-  const { cart, getTotalItems } = useCartCore();
+  const {
+    cart,
+    cartDraft,
+    updateCartDraft,
+    editingBookingId,
+    draftConflict,
+    getTotalItems,
+  } = useCart();
   const canUseBooking = canBookEquipment(user?.role);
+  const [preview, setPreview] = useState({ startTime: "", endTime: "" });
+  const [onlyFree, setOnlyFree] = useState(true);
+  const period = canUseBooking ? cartDraft : preview;
+  const { interval, counts, checking, retry } = useCatalogAvailability(
+    period,
+    user?.id,
+    editingBookingId,
+  );
+  const filterFree = !!interval && onlyFree;
   const onlyAvailable =
     isAuth && canUseBooking ? (onlyAvailableOverride ?? true) : false;
 
@@ -193,6 +212,7 @@ export default function HomePage() {
     setSearchQuery("");
     setSelectedCategory("all");
     setOnlyAvailableOverride(false);
+    setOnlyFree(false);
     setSortOrder("nameAsc");
     setError(null);
   }
@@ -201,22 +221,29 @@ export default function HomePage() {
     return cart[modelId]?.selectedItemIds.length || 0;
   }
 
-  const hasActiveFilters =
-    searchQuery ||
-    selectedCategory !== "all" ||
-    onlyAvailable ||
-    sortOrder !== "nameAsc";
-  const sortedModels = useMemo(
-    () => sortModelsByName(models, sortOrder),
-    [models, sortOrder],
+  const hasModelFilters =
+    searchQuery || selectedCategory !== "all" || sortOrder !== "nameAsc";
+  const hasActiveFilters = hasModelFilters || onlyAvailable || filterFree;
+  const freeModels = useMemo(
+    () => counts && models.filter((model) => counts.get(model.id)),
+    [models, counts],
   );
+  const sortedModels = useMemo(
+    () => sortModelsByName(filterFree ? (freeModels ?? []) : models, sortOrder),
+    [filterFree, freeModels, models, sortOrder],
+  );
+  const cartShortage =
+    counts &&
+    Object.values(cart).some(
+      (item) => item.selectedItemIds.length > (counts.get(item.model.id) ?? 0),
+    );
 
   return (
     <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
       <div className="max-w-6xl mx-auto space-y-6">
         <div className="bg-card/50 backdrop-blur border border-border rounded-xl p-4">
-          <div className="flex flex-col md:flex-row gap-3">
-            <div className="flex-1 relative">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_auto_210px_190px]">
+            <div className="relative min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
                 placeholder="Поиск оборудования..."
@@ -226,11 +253,27 @@ export default function HomePage() {
               />
             </div>
 
+            <CatalogDates
+              period={period}
+              canBook={canUseBooking}
+              disabled={isAuthLoading || booking.isBusy || !!draftConflict}
+              onChange={(next) => {
+                if (
+                  next.startTime === period.startTime &&
+                  next.endTime === period.endTime
+                )
+                  retry();
+                else if (canUseBooking) updateCartDraft(next);
+                else setPreview(next);
+                setOnlyFree(true);
+              }}
+            />
+
             <Select
               value={selectedCategory}
               onValueChange={setSelectedCategory}
             >
-              <SelectTrigger className="w-full md:w-[250px]">
+              <SelectTrigger className="w-full">
                 <Filter className="w-4 h-4 mr-2" />
                 <SelectValue placeholder="Категория" />
               </SelectTrigger>
@@ -250,7 +293,7 @@ export default function HomePage() {
                 setSortOrder(value as "nameAsc" | "nameDesc")
               }
             >
-              <SelectTrigger className="w-full md:w-[220px]">
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Сортировка" />
               </SelectTrigger>
               <SelectContent>
@@ -258,9 +301,34 @@ export default function HomePage() {
                 <SelectItem value="nameDesc">По названию: Я-А</SelectItem>
               </SelectContent>
             </Select>
-
+          </div>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 empty:hidden mt-3">
+            {interval && (
+              <>
+                <label
+                  htmlFor="only-free"
+                  className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer"
+                >
+                  <Checkbox
+                    id="only-free"
+                    checked={onlyFree}
+                    onCheckedChange={(value) => setOnlyFree(value === true)}
+                  />
+                  Только свободные
+                </label>
+                <output className="text-xs sm:text-sm text-muted-foreground">
+                  {checking
+                    ? "Проверяем наличие…"
+                    : freeModels &&
+                      !loading &&
+                      !error &&
+                      `Свободно ${freeModels.length} из ${models.length}`}
+                </output>
+              </>
+            )}
             {isAuth && canUseBooking && (
               <Button
+                aria-pressed={onlyAvailable}
                 variant={onlyAvailable ? "default" : "outline"}
                 onClick={() => setOnlyAvailableOverride(!onlyAvailable)}
                 className="whitespace-nowrap"
@@ -285,14 +353,14 @@ export default function HomePage() {
                 size="icon"
                 onClick={clearFilters}
                 className="shrink-0"
-                title="Сбросить все фильтры"
+                title="Сбросить фильтры, сохранив даты бронирования"
               >
                 <X className="w-4 h-4" />
               </Button>
             )}
           </div>
 
-          {hasActiveFilters && (
+          {hasModelFilters && (
             <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-border">
               {searchQuery && (
                 <span className="inline-flex items-center gap-1 bg-primary/10 text-primary text-xs font-medium px-2 py-1 rounded">
@@ -308,11 +376,6 @@ export default function HomePage() {
                   }
                 </span>
               )}
-              {onlyAvailable && (
-                <span className="inline-flex items-center gap-1 bg-primary/10 text-primary text-xs font-medium px-2 py-1 rounded">
-                  Только доступные
-                </span>
-              )}
               {sortOrder !== "nameAsc" && (
                 <span className="inline-flex items-center gap-1 bg-primary/10 text-primary text-xs font-medium px-2 py-1 rounded">
                   По названию: Я-А
@@ -321,6 +384,29 @@ export default function HomePage() {
             </div>
           )}
         </div>
+
+        {draftConflict && (
+          <Link className="block text-sm underline" href="/cart">
+            Уточните изменения в корзине, чтобы выбрать даты.
+          </Link>
+        )}
+        {cartShortage && (
+          <p
+            aria-live="polite"
+            className="text-sm text-amber-800 dark:text-amber-300"
+          >
+            На эти даты не хватает техники для вашей брони.{" "}
+            <Link href="/cart" className="underline">
+              Проверить корзину
+            </Link>
+          </p>
+        )}
+        {counts === null && (
+          <ErrorMessage
+            message="Не удалось проверить наличие на выбранные даты."
+            onRetry={retry}
+          />
+        )}
 
         {error && (
           <ErrorMessage
@@ -333,14 +419,27 @@ export default function HomePage() {
           />
         )}
 
-        {loading ? (
+        {loading || (filterFree && checking) ? (
           <div className="text-center py-12">
             <div className="inline-flex items-center gap-2 text-muted-foreground">
               <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
               <p>Загрузка...</p>
             </div>
           </div>
-        ) : error ? null : models.length === 0 ? (
+        ) : error || (filterFree && !counts) ? null : models.length > 0 &&
+          !sortedModels.length ? (
+          <div className="space-y-3 rounded-xl border px-4 py-12 text-center">
+            <h3 className="font-semibold">
+              На эти даты нет свободной техники по вашему запросу
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              Измените даты съёмки или посмотрите занятые модели.
+            </p>
+            <Button variant="outline" onClick={() => setOnlyFree(false)}>
+              Показать занятые модели
+            </Button>
+          </div>
+        ) : models.length === 0 ? (
           <div className="text-center py-12 bg-card/30 border border-border/50 rounded-xl">
             <div className="max-w-md mx-auto px-4">
               <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4">
@@ -367,6 +466,8 @@ export default function HomePage() {
           <div className="grid grid-cols-2 gap-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
             {sortedModels.map((model) => {
               const quantity = getCartQuantity(model.id);
+              const free = counts ? (counts.get(model.id) ?? 0) : undefined;
+              const unavailable = free === 0 && !quantity;
 
               return (
                 <div
@@ -433,9 +534,25 @@ export default function HomePage() {
                   </Link>
 
                   <div className="relative mt-3">
+                    {free !== undefined && (
+                      <p
+                        className={cn(
+                          "mb-2 text-xs sm:text-sm font-medium",
+                          free
+                            ? "text-[var(--success)]"
+                            : "text-muted-foreground",
+                        )}
+                      >
+                        {free
+                          ? `Свободно ${free} шт.`
+                          : "Нет свободных экземпляров"}
+                      </p>
+                    )}
                     <Button
                       onClick={() => void booking.select(model)}
-                      disabled={booking.isBusy}
+                      disabled={
+                        booking.isBusy || unavailable || (checking && !quantity)
+                      }
                       variant={quantity > 0 ? "outline" : "default"}
                       className={cn(
                         "w-full h-10",
@@ -450,7 +567,7 @@ export default function HomePage() {
                           aria-hidden="true"
                         />
                       )}
-                      {booking.getLabel(model.id)}
+                      {unavailable ? "Занято" : booking.getLabel(model.id)}
                     </Button>
                   </div>
                 </div>
