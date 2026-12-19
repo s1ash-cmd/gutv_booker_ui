@@ -8,22 +8,13 @@ import {
   bookingApi,
 } from "@/lib/bookingApi";
 import { bookingStatusNames } from "@/lib/bookingPresentation";
+import { formatStudioMediumDateTime } from "@/lib/dateFormat";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 
 type HistoryState =
   | { status: "idle" | "loading" }
   | { status: "error"; message: string }
   | { status: "loaded"; changes: BookingChange[] };
-
-const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-const bookingTimeFormat = new Intl.DateTimeFormat("ru-RU", {
-  dateStyle: "medium",
-  timeStyle: "medium",
-});
 
 const fieldLabels: Record<BookingHistoryField, string> = {
   START_TIME: "Начало",
@@ -37,7 +28,7 @@ const fieldLabels: Record<BookingHistoryField, string> = {
 function formatFieldValue(field: BookingHistoryField, value: string | null) {
   if (!value?.trim()) return "—";
   if (field === "START_TIME" || field === "END_TIME")
-    return bookingTimeFormat.format(new Date(value));
+    return formatStudioMediumDateTime(value);
   if (field === "STATUS") return bookingStatusNames[value] ?? value;
   return value;
 }
@@ -133,7 +124,7 @@ export function BookingHistory({ bookingId }: { bookingId: number }) {
                       dateTime={change.changedAt}
                       className="text-muted-foreground"
                     >
-                      {dateTimeFormat.format(new Date(change.changedAt))}
+                      {formatStudioMediumDateTime(change.changedAt)}
                     </time>
                   </div>
                   {change.fields.length > 0 && (

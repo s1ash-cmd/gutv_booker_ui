@@ -13,6 +13,7 @@ export function useFeedbackPage(
 ) {
   const [page, setPage] = useState<FeedbackPage | null>(null);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [revision, setRevision] = useState(0);
   const generation = useRef(0);
@@ -22,15 +23,20 @@ export function useFeedbackPage(
     void revision;
     const current = ++generation.current;
     setError("");
-    setPage(null);
+    setLoading(true);
     setLoadingMore(false);
     void load(null).then(
       (result) => {
-        if (generation.current === current) setPage(result);
+        if (generation.current === current) {
+          setPage(result);
+          setLoading(false);
+        }
       },
       (failure: unknown) => {
-        if (generation.current === current)
+        if (generation.current === current) {
           setError(getErrorMessage(failure, "Не удалось загрузить обращения"));
+          setLoading(false);
+        }
       },
     );
     return () => {
@@ -58,6 +64,7 @@ export function useFeedbackPage(
   return {
     page,
     error,
+    loading,
     loadingMore,
     loadMore,
     reload: () => setRevision((value) => value + 1),

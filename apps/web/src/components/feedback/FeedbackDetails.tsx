@@ -14,6 +14,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { getAvatarUrl } from "@/lib/avatar";
+import { formatStudioShortDateTime } from "@/lib/dateFormat";
 import {
   type Feedback,
   type FeedbackPhoto,
@@ -28,16 +29,8 @@ export const feedbackKindNames = {
   SUGGESTION: "Предложение",
 } as const;
 
-const dateFormat = new Intl.DateTimeFormat("ru-RU", {
-  day: "numeric",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "Europe/Moscow",
-});
-
 export function formatFeedbackDate(createdAt: string) {
-  return dateFormat.format(new Date(createdAt));
+  return formatStudioShortDateTime(createdAt);
 }
 
 export function FeedbackStatusBadge({ status }: { status: FeedbackStatus }) {
@@ -70,7 +63,7 @@ export function FeedbackDetails({
             №{item.id} · {feedbackKindNames[item.kind]}
           </span>
           <time dateTime={item.createdAt}>
-            {formatFeedbackDate(item.createdAt)} МСК
+            {formatFeedbackDate(item.createdAt)}
           </time>
           <FeedbackStatusBadge status={item.status} />
         </div>

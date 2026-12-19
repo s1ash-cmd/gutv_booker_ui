@@ -10,16 +10,29 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CartEquipmentOption } from "@/app/models/cart/cart";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { categoryIcons } from "@/components/equipment/categoryIcons";
 import { InventorySelection } from "@/components/equipment/InventorySelection";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
-import { useCart } from "@/contexts/CartContext";
+import { useCartCore, useCartDraft } from "@/contexts/CartContext";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { pluralize } from "@/lib/bookingPresentation";
+import { cartApi } from "@/lib/cartApi";
+import { studioDatetimeLocalToUtcIso } from "@/lib/dateFormat";
 import { canBookEquipment } from "@/lib/roles";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 
@@ -31,26 +44,68 @@ const modelForms: Record<string, string> = {
   other: "модели",
 };
 
+const draftFieldLabels: Record<
+  "reason" | "startTime" | "endTime" | "comment",
+  string
+> = {
+  reason: "Причина",
+  startTime: "Начало (МСК)",
+  endTime: "Окончание (МСК)",
+  comment: "Комментарий",
+};
+
+function hasGraphqlErrorCode(err: unknown, code: string): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "details" in err &&
+    Array.isArray((err as { details?: unknown }).details) &&
+    (
+      err as { details: Array<{ extensions?: { code?: string } }> }
+    ).details.some((detail) => detail?.extensions?.code === code)
+  );
+}
+
+function isBookingChangedError(err: unknown): boolean {
+  return hasGraphqlErrorCode(err, "BOOKING_CHANGED");
+}
+
+function isReplaceRequiredError(err: unknown): boolean {
+  return hasGraphqlErrorCode(err, "CART_REPLACE_REQUIRED");
+}
+
 export default function CartPage() {
   const {
     updateQuantity,
     setItemSelection,
     clearCart,
-    cartDraft,
-    updateCartDraft,
+    refreshCart,
+    prepareBookingEdit,
+    resolveDraftConflictKeepRemote,
+    resolveDraftConflictApplyLocal,
+    draftConflict,
     editingBookingId,
+    editingBookingRevision,
     isCartLoading,
     isCartUpdating,
+    cartError,
     submitBookingFromCart,
     getTotalItems,
     getCartItems,
-  } = useCart();
+  } = useCartCore();
+  const { cartDraft, updateCartDraft } = useCartDraft();
   const { user, isAuth, isLoading: isAuthLoading } = useAuth();
   const router = useRouter();
 
   const { reason, startTime, endTime, comment } = cartDraft;
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [revisionConflict, setRevisionConflict] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [reloadActualConfirm, setReloadActualConfirm] = useState<{
+    bookingId: number;
+    message: string;
+  } | null>(null);
   const submittingRef = useRef(false);
   const updatingItemIdsRef = useRef(new Set<number>());
   const [updatingItemIds, setUpdatingItemIds] = useState<Set<number>>(
@@ -64,10 +119,85 @@ export default function CartPage() {
     0,
   );
 
+  // Batch-load availability options for every model in the cart with debounced period changes.
+  const debouncedStartTime = useDebouncedValue(startTime, 250);
+  const debouncedEndTime = useDebouncedValue(endTime, 250);
+  const [optionsRefresh, setOptionsRefresh] = useState(0);
+  const refreshOptions = useCallback(
+    () => setOptionsRefresh((value) => value + 1),
+    [],
+  );
+  const modelIdsKey = useMemo(
+    () =>
+      cartItems
+        .map((item) => item.model.id)
+        .sort((a, b) => a - b)
+        .join(","),
+    [cartItems],
+  );
+  const periodForQuery = useMemo(() => {
+    const startIso = studioDatetimeLocalToUtcIso(debouncedStartTime);
+    const endIso = studioDatetimeLocalToUtcIso(debouncedEndTime);
+    return startIso && endIso && Date.parse(startIso) < Date.parse(endIso)
+      ? { start: startIso, end: endIso }
+      : { start: null, end: null };
+  }, [debouncedStartTime, debouncedEndTime]);
+  const optionsRequestKey = `${modelIdsKey}:${periodForQuery.start}:${periodForQuery.end}:${editingBookingId}:${optionsRefresh}`;
+  const [batchOptions, setBatchOptions] = useState<{
+    key: string;
+    byModel: Record<number, CartEquipmentOption[]>;
+    error: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (
+      isAuthLoading ||
+      !isAuth ||
+      !canUseBooking ||
+      isCartLoading ||
+      !modelIdsKey
+    ) {
+      return;
+    }
+    let active = true;
+    const ids = modelIdsKey.split(",").map(Number);
+    void cartApi
+      .get_equipment_options_batch(
+        ids,
+        periodForQuery.start,
+        periodForQuery.end,
+      )
+      .then(
+        (byModel) => {
+          if (active)
+            setBatchOptions({ key: optionsRequestKey, byModel, error: null });
+        },
+        (err: unknown) => {
+          if (active)
+            setBatchOptions({
+              key: optionsRequestKey,
+              byModel: {},
+              error: getErrorMessage(err, "Не удалось загрузить номера"),
+            });
+        },
+      );
+    return () => {
+      active = false;
+    };
+  }, [
+    isAuthLoading,
+    isAuth,
+    canUseBooking,
+    isCartLoading,
+    modelIdsKey,
+    periodForQuery.start,
+    periodForQuery.end,
+    optionsRequestKey,
+  ]);
+  const batchLoaded = batchOptions?.key === optionsRequestKey;
+
   function convertToISO(datetimeLocal: string): string {
-    if (!datetimeLocal) return "";
-    const date = new Date(datetimeLocal);
-    return date.toISOString();
+    return studioDatetimeLocalToUtcIso(datetimeLocal) ?? "";
   }
 
   const clearError = (field: string) => {
@@ -92,6 +222,7 @@ export default function CartPage() {
     try {
       await update();
     } catch (error) {
+      if (isBookingChangedError(error)) setRevisionConflict(true);
       setErrors((currentErrors) => ({
         ...currentErrors,
         form: getErrorMessage(
@@ -128,16 +259,16 @@ export default function CartPage() {
     }
 
     if (startTime && endTime) {
-      const start = new Date(startTime);
-      const end = new Date(endTime);
+      const startIso = studioDatetimeLocalToUtcIso(startTime);
+      const endIso = studioDatetimeLocalToUtcIso(endTime);
 
-      if (Number.isNaN(start.getTime())) {
+      if (!startIso) {
         newErrors.startTime = "Укажите корректную дату и время начала";
       }
 
-      if (Number.isNaN(end.getTime())) {
+      if (!endIso) {
         newErrors.endTime = "Укажите корректную дату и время окончания";
-      } else if (!Number.isNaN(start.getTime()) && end <= start) {
+      } else if (startIso && Date.parse(endIso) <= Date.parse(startIso)) {
         newErrors.endTime = "Дата окончания должна быть позже даты начала";
       }
     }
@@ -161,6 +292,7 @@ export default function CartPage() {
     }
 
     setErrors({});
+    setRevisionConflict(false);
 
     try {
       submittingRef.current = true;
@@ -177,7 +309,7 @@ export default function CartPage() {
       router.push(`/dashboard/bookings/${result.id}`);
     } catch (err: unknown) {
       console.error("Ошибка создания бронирования:", err);
-
+      setRevisionConflict(isBookingChangedError(err));
       setErrors({
         form: getErrorMessage(err, "Не удалось создать бронирование"),
       });
@@ -195,8 +327,11 @@ export default function CartPage() {
     try {
       await clearCart();
       setErrors({});
+      setShowClearConfirm(false);
       if (bookingId) router.push(`/dashboard/bookings/${bookingId}`);
     } catch (error) {
+      setShowClearConfirm(false);
+      if (isBookingChangedError(error)) setRevisionConflict(true);
       setErrors({
         form: getErrorMessage(error, "Не удалось очистить корзину"),
       });
@@ -205,6 +340,133 @@ export default function CartPage() {
       setLoading(false);
     }
   }
+
+  async function handleReloadActualBooking() {
+    const targetBookingId = reloadActualConfirm?.bookingId ?? editingBookingId;
+    if (submittingRef.current || !targetBookingId) return;
+    submittingRef.current = true;
+    setLoading(true);
+    try {
+      await prepareBookingEdit(targetBookingId, true);
+      setErrors({});
+      setRevisionConflict(false);
+      setReloadActualConfirm(null);
+    } catch (error) {
+      if (isReplaceRequiredError(error)) {
+        // Another tab changed the cart (e.g. opened a different booking's draft).
+        // Refresh so the user sees the current cart and must explicitly confirm replacing it.
+        await refreshCart().catch(() => undefined);
+        setReloadActualConfirm({
+          bookingId: targetBookingId,
+          message: getErrorMessage(
+            error,
+            "Состояние корзины изменилось в другой вкладке. Подтвердите замену текущего черновика.",
+          ),
+        });
+        return;
+      }
+      setReloadActualConfirm(null);
+      setErrors({
+        form: getErrorMessage(
+          error,
+          "Не удалось загрузить актуальную версию бронирования",
+        ),
+      });
+    } finally {
+      submittingRef.current = false;
+      setLoading(false);
+    }
+  }
+
+  const reloadActualConfirmDialog = (
+    <Dialog
+      open={Boolean(reloadActualConfirm)}
+      onOpenChange={(open) => {
+        if (!open && !loading && !isCartUpdating) setReloadActualConfirm(null);
+      }}
+    >
+      <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            Загрузить актуальную версию бронирования #
+            {reloadActualConfirm?.bookingId ?? editingBookingId}?
+          </DialogTitle>
+          <DialogDescription>
+            {reloadActualConfirm?.message ??
+              "Текущий черновик в корзине будет заменён актуальным составом и параметрами бронирования с сервера."}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="flex-col sm:flex-row gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setReloadActualConfirm(null)}
+            disabled={loading || isCartUpdating}
+            className="w-full sm:w-auto"
+          >
+            Оставить текущий черновик
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => void handleReloadActualBooking()}
+            disabled={loading || isCartUpdating}
+            className="w-full sm:w-auto"
+          >
+            {loading ? "Загрузка..." : "Заменить черновик"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+
+  const clearConfirmDialog = (
+    <Dialog
+      open={showClearConfirm}
+      onOpenChange={(open) => {
+        if (!loading && !isCartUpdating) setShowClearConfirm(open);
+      }}
+    >
+      <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {editingBookingId
+              ? `Отменить изменение бронирования #${editingBookingId}?`
+              : "Очистить корзину?"}
+          </DialogTitle>
+          <DialogDescription>
+            {editingBookingId
+              ? "Все несохранённые изменения состава и параметров бронирования будут потеряны."
+              : "Все выбранные позиции и заполненные данные формы будут удалены из корзины."}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="flex-col sm:flex-row gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setShowClearConfirm(false)}
+            disabled={loading || isCartUpdating}
+            className="w-full sm:w-auto"
+          >
+            Назад
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => void handleClear()}
+            disabled={loading || isCartUpdating}
+            className="w-full sm:w-auto"
+          >
+            {loading
+              ? "Обработка..."
+              : editingBookingId
+                ? "Отменить изменение"
+                : "Очистить корзину"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 
   if (isAuthLoading) {
     return (
@@ -275,6 +537,23 @@ export default function CartPage() {
     );
   }
 
+  if (cartError && cartItems.length === 0) {
+    return (
+      <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+        <div className="max-w-4xl mx-auto space-y-4">
+          <Button variant="ghost" onClick={() => router.push("/")}>
+            <ChevronLeft className="w-4 h-4 mr-2" />
+            Назад к каталогу
+          </Button>
+          <ErrorMessage
+            message={cartError}
+            onRetry={() => void refreshCart().catch(() => undefined)}
+          />
+        </div>
+      </main>
+    );
+  }
+
   if (cartItems.length === 0) {
     return (
       <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
@@ -315,7 +594,7 @@ export default function CartPage() {
               {editingBookingId && (
                 <Button
                   variant="outline"
-                  onClick={() => void handleClear()}
+                  onClick={() => setShowClearConfirm(true)}
                   disabled={loading || isCartUpdating}
                   className="w-full max-w-xs sm:w-auto"
                 >
@@ -324,6 +603,7 @@ export default function CartPage() {
               )}
             </div>
           </div>
+          {clearConfirmDialog}
         </div>
       </main>
     );
@@ -344,6 +624,7 @@ export default function CartPage() {
                 )
               }
               size="icon"
+              aria-label="Назад"
             >
               <ChevronLeft className="w-4 h-4" />
             </Button>
@@ -354,19 +635,18 @@ export default function CartPage() {
                   : "Бронирование"}
               </h1>
               <p className="text-sm text-muted-foreground">
-                {getTotalItems()}{" "}
-                {getTotalItems() === 1
-                  ? "позиция"
-                  : getTotalItems() > 1 && getTotalItems() < 5
-                    ? "позиции"
-                    : "позиций"}
+                {pluralize(getTotalItems(), {
+                  one: "позиция",
+                  few: "позиции",
+                  many: "позиций",
+                })}
               </p>
             </div>
           </div>
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void handleClear()}
+            onClick={() => setShowClearConfirm(true)}
             disabled={loading || isCartUpdating}
           >
             {editingBookingId ? "Отменить" : "Очистить"}
@@ -431,6 +711,14 @@ export default function CartPage() {
                         endTime={endTime}
                         editingBookingId={editingBookingId}
                         disabled={itemDisabled}
+                        prefetched={{
+                          loaded: batchLoaded,
+                          options: batchOptions?.byModel[item.model.id] ?? [],
+                          error: batchLoaded
+                            ? (batchOptions?.error ?? null)
+                            : null,
+                          onRefresh: refreshOptions,
+                        }}
                         onChange={(ids) =>
                           runItemUpdate(item.model.id, () =>
                             setItemSelection(item.model.id, ids),
@@ -470,9 +758,155 @@ export default function CartPage() {
               отправлена администраторам на подтверждение.
             </div>
           )}
+          {editingBookingId && editingBookingRevision === null && (
+            <div className="rounded-md border border-orange-500/30 bg-orange-500/10 p-3 text-sm text-foreground space-y-2">
+              <p>
+                Исходная версия редактируемого бронирования #{editingBookingId}{" "}
+                неизвестна. Чтобы не перезаписать чужие изменения, загрузите
+                актуальную версию перед сохранением.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setReloadActualConfirm({
+                      bookingId: editingBookingId,
+                      message:
+                        "Текущий черновик в корзине будет заменён актуальным составом и параметрами бронирования с сервера.",
+                    })
+                  }
+                  disabled={loading || isCartUpdating}
+                >
+                  Загрузить актуальную версию
+                </Button>
+                <Link
+                  href={`/dashboard/bookings/${editingBookingId}`}
+                  className="text-xs font-medium text-primary underline underline-offset-2"
+                >
+                  Открыть бронирование #{editingBookingId}
+                </Link>
+              </div>
+            </div>
+          )}
+          {draftConflict && (
+            <div
+              className="rounded-md border border-orange-500/40 bg-orange-500/10 p-4 text-sm text-foreground space-y-3"
+              role="alert"
+            >
+              <div className="space-y-1">
+                <p className="font-medium">
+                  Найдены несохранённые локальные правки из другой версии
+                  черновика
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {draftConflict.localEditingBookingId !==
+                  draftConflict.remoteEditingBookingId
+                    ? "Режим корзины на сервере изменился в другой вкладке. Локальные поля не были подмешаны автоматически."
+                    : draftConflict.localEditingBookingRevision === null
+                      ? `Исходная версия локальных правок для бронирования #${draftConflict.remoteEditingBookingId} неизвестна. Выберите, оставить актуальные данные сервера или перенести локальные правки.`
+                      : `Бронирование #${draftConflict.remoteEditingBookingId} обновилось (версия ${draftConflict.localEditingBookingRevision} → ${draftConflict.remoteEditingBookingRevision ?? "?"}). Локальные правки сохранены отдельно и не подмешаны автоматически.`}
+                </p>
+              </div>
+              <dl className="rounded border border-border/60 bg-background/70 p-2.5 text-xs space-y-1">
+                {draftConflict.localDirtyFields.map((field) => (
+                  <div key={field} className="flex flex-wrap gap-1.5">
+                    <dt className="font-medium text-muted-foreground">
+                      {draftFieldLabels[field]}:
+                    </dt>
+                    <dd className="break-words text-foreground">
+                      {draftConflict.localDraft[field] || "—"}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    resolveDraftConflictKeepRemote();
+                    setRevisionConflict(false);
+                    clearError("form");
+                  }}
+                  disabled={loading || isCartUpdating}
+                >
+                  Оставить актуальную версию
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    resolveDraftConflictApplyLocal();
+                    setRevisionConflict(false);
+                    clearError("form");
+                  }}
+                  disabled={loading || isCartUpdating}
+                >
+                  Перенести мои правки
+                </Button>
+              </div>
+            </div>
+          )}
           <h2 className="text-lg font-semibold mb-4">Детали бронирования</h2>
 
-          {errors.form && <ErrorMessage message={errors.form} />}
+          {errors.form && (
+            <div className="space-y-2">
+              <ErrorMessage message={errors.form} />
+              {revisionConflict && (
+                <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                  {editingBookingId ? (
+                    <>
+                      <span>Ваш черновик сохранён в корзине.</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setReloadActualConfirm({
+                            bookingId: editingBookingId,
+                            message:
+                              "Текущий черновик в корзине будет заменён актуальным составом и параметрами бронирования с сервера.",
+                          })
+                        }
+                        disabled={loading || isCartUpdating}
+                      >
+                        Загрузить актуальную версию
+                      </Button>
+                      <Link
+                        href={`/dashboard/bookings/${editingBookingId}`}
+                        className="font-medium text-primary underline underline-offset-2"
+                      >
+                        Открыть актуальное бронирование #{editingBookingId}
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        Состояние корзины изменилось в другой вкладке.
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setRevisionConflict(false);
+                          setErrors({});
+                          void refreshCart().catch(() => undefined);
+                        }}
+                        disabled={loading || isCartUpdating}
+                      >
+                        Обновить корзину
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="reason">
@@ -487,7 +921,7 @@ export default function CartPage() {
                 clearError("reason");
               }}
               className={errors.reason ? "border-destructive" : ""}
-              disabled={loading}
+              disabled={loading || Boolean(draftConflict)}
             />
             {errors.reason && (
               <p className="text-sm text-destructive">{errors.reason}</p>
@@ -497,7 +931,8 @@ export default function CartPage() {
           <div className="grid md:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="startTime">
-                Дата и время начала <span className="text-destructive">*</span>
+                Дата и время начала (МСК){" "}
+                <span className="text-destructive">*</span>
               </Label>
               <Input
                 id="startTime"
@@ -508,7 +943,7 @@ export default function CartPage() {
                   clearError("startTime");
                 }}
                 className={errors.startTime ? "border-destructive" : ""}
-                disabled={loading}
+                disabled={loading || Boolean(draftConflict)}
               />
               {errors.startTime && (
                 <p className="text-sm text-destructive">{errors.startTime}</p>
@@ -517,7 +952,7 @@ export default function CartPage() {
 
             <div className="space-y-2">
               <Label htmlFor="endTime">
-                Дата и время окончания{" "}
+                Дата и время окончания (МСК){" "}
                 <span className="text-destructive">*</span>
               </Label>
               <Input
@@ -529,7 +964,7 @@ export default function CartPage() {
                   clearError("endTime");
                 }}
                 className={errors.endTime ? "border-destructive" : ""}
-                disabled={loading}
+                disabled={loading || Boolean(draftConflict)}
               />
               {errors.endTime && (
                 <p className="text-sm text-destructive">{errors.endTime}</p>
@@ -545,7 +980,7 @@ export default function CartPage() {
               value={comment}
               onChange={(e) => updateCartDraft({ comment: e.target.value })}
               rows={4}
-              disabled={loading}
+              disabled={loading || Boolean(draftConflict)}
             />
           </div>
 
@@ -553,7 +988,7 @@ export default function CartPage() {
             type="submit"
             className="w-full"
             size="lg"
-            disabled={loading || isCartUpdating}
+            disabled={loading || isCartUpdating || Boolean(draftConflict)}
           >
             {loading ? (
               <>
@@ -570,6 +1005,8 @@ export default function CartPage() {
             )}
           </Button>
         </form>
+        {clearConfirmDialog}
+        {reloadActualConfirmDialog}
       </div>
     </main>
   );

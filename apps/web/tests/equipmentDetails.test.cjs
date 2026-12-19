@@ -29,7 +29,10 @@ writeFileSync(
       outDir: compiledDirectory,
       paths: { "@/*": [path.join(projectRoot, "src/*")] },
     },
-    files: [path.join(projectRoot, "src/hooks/use-equipment-details.ts")],
+    files: [
+      path.join(projectRoot, "src/hooks/use-equipment-details.ts"),
+      path.join(projectRoot, "src/lib/dateFormat.ts"),
+    ],
   }),
 );
 execFileSync(
@@ -48,7 +51,7 @@ function equipmentHarness(hookName) {
   const api = {};
   for (const method of [
     "get_model_by_id",
-    "get_all_models",
+    "get_model_summaries",
     "get_items_by_model",
     "get_available_items_by_model",
   ]) {
@@ -58,6 +61,16 @@ function equipmentHarness(hookName) {
       return request.promise;
     };
   }
+  const dateFormatModule = { exports: {} };
+  vm.runInNewContext(
+    readFileSync(path.join(compiledDirectory, "lib/dateFormat.js"), "utf8"),
+    {
+      module: dateFormatModule,
+      exports: dateFormatModule.exports,
+      Date,
+      Intl,
+    },
+  );
   const module = { exports: {} };
   vm.runInNewContext(
     readFileSync(
@@ -70,6 +83,7 @@ function equipmentHarness(hookName) {
       require(name) {
         if (name === "react") return harness.react;
         if (name === "@/lib/equipmentApi") return { equipmentApi: api };
+        if (name === "@/lib/dateFormat") return dateFormatModule.exports;
         throw new Error(`Unexpected dependency: ${name}`);
       },
       Date,
@@ -100,8 +114,8 @@ function equipmentHarness(hookName) {
 
 async function respondToModel(harness, start, id) {
   await harness.respond(start, { id, name: `Model ${id}` });
-  await harness.respond(start + 1, [{ id }]);
-  await harness.respond(start + 2, [{ id: id * 10 }]);
+  await harness.respond(start + 1, [{ id: id * 10 }]);
+  await harness.respond(start + 2, [{ id }]);
 }
 
 function selectRange(harness, day = 10) {
@@ -152,6 +166,19 @@ test("a valid model after a failing route clears the previous error and old data
   await respondToModel(harness, 3, 2);
   assert.equal(harness.view.model.id, 2);
   assert.equal(harness.view.error, null);
+  harness.unmount();
+});
+
+test("recommendation failure never breaks the main equipment detail load", async () => {
+  const harness = equipmentHarness("useEquipmentDetails");
+  await harness.respond(0, { id: 1, name: "Camera" });
+  await harness.respond(1, [{ id: 10 }]);
+  await harness.fail(2, new Error("catalog temporarily down"));
+  assert.equal(harness.view.model.id, 1);
+  assert.equal(harness.view.items[0].id, 10);
+  assert.equal(harness.view.allModels.length, 0);
+  assert.equal(harness.view.error, null);
+  assert.equal(harness.view.loading, false);
   harness.unmount();
 });
 
@@ -248,4 +275,39 @@ test("a range error can recover and unmount ignores all pending updates", async 
   harness.unmount();
   await harness.respond(2, [{ id: 33 }]);
   assert.equal(harness.view, before);
+});
+
+test("availability picker rejects empty or malformed time before requesting", () => {
+  const harness = equipmentHarness("useEquipmentAvailability");
+  selectRange(harness);
+  harness.act((view) => view.setStartTime(""));
+  harness.act((view) => void view.handleConfirmDates());
+  assert.equal(harness.requests.length, 0);
+  assert.equal(
+    harness.view.rangeError,
+    "Укажите корректное время начала и окончания",
+  );
+  assert.equal(harness.view.rangeLoading, false);
+  harness.unmount();
+});
+
+test("availability picker sends Moscow (UTC+3) timestamps regardless of browser timezone", async () => {
+  const harness = equipmentHarness("useEquipmentAvailability");
+  harness.act((view) =>
+    view.setDate({
+      from: new Date(2030, 5, 10),
+      to: new Date(2030, 5, 10),
+    }),
+  );
+  harness.act((view) => {
+    view.setStartTime("12:00");
+    view.setEndTime("15:00");
+  });
+  harness.act((view) => void view.handleConfirmDates());
+  assert.equal(harness.requests.length, 1);
+  // 12:00 MSK = 09:00Z, 15:00 MSK = 12:00Z
+  assert.equal(harness.requests[0].args[1], "2030-06-10T09:00:00.000Z");
+  assert.equal(harness.requests[0].args[2], "2030-06-10T12:00:00.000Z");
+  await harness.respond(0, []);
+  harness.unmount();
 });

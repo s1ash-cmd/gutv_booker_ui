@@ -12,9 +12,17 @@ import {
   mapEquipmentModel,
 } from "./graphqlMappers";
 
+export type CartEditGuard = {
+  expectedEditingBookingId: number | null;
+  expectedEditingRevision: number | null;
+  expectedCartRevision?: number | null;
+};
+
 type GraphqlCart = {
   id: number;
   editingBookingId: number | null;
+  editingBookingRevision?: number | null;
+  revision?: number;
   reason: string;
   startTime: string | null;
   endTime: string | null;
@@ -35,6 +43,8 @@ function mapCart(cart: GraphqlCart): CartResponseDto {
   return {
     id: cart.id,
     editingBookingId: cart.editingBookingId,
+    editingBookingRevision: cart.editingBookingRevision ?? null,
+    ...(cart.revision !== undefined ? { revision: cart.revision } : {}),
     reason: cart.reason,
     startTime: cart.startTime,
     endTime: cart.endTime,
@@ -53,6 +63,8 @@ function mapCart(cart: GraphqlCart): CartResponseDto {
 const cartFields = `
   id
   editingBookingId
+  editingBookingRevision
+  revision
   reason
   startTime
   endTime
@@ -89,11 +101,35 @@ export const cartApi = {
     return mapCart(data.myCart);
   },
 
-  set_cart_details: async (input: UpdateCartDetailsDto) => {
+  set_cart_details: async (
+    input: UpdateCartDetailsDto,
+    editGuard?: CartEditGuard,
+  ) => {
+    const filteredInput = Object.fromEntries(
+      Object.entries(input).filter(([, value]) => value !== undefined),
+    );
     const data = await authenticatedGraphqlRequest<{
       setCartDetails: GraphqlCart;
     }>(
+      editGuard
+        ? `
+        mutation SetCartDetails(
+          $input: UpdateCartDetailsInput!
+          $expectedEditingBookingId: Int
+          $expectedEditingRevision: Int
+          $expectedCartRevision: Int
+        ) {
+          setCartDetails(
+            input: $input
+            expectedEditingBookingId: $expectedEditingBookingId
+            expectedEditingRevision: $expectedEditingRevision
+            expectedCartRevision: $expectedCartRevision
+          ) {
+            ${cartFields}
+          }
+        }
       `
+        : `
         mutation SetCartDetails($input: UpdateCartDetailsInput!) {
           setCartDetails(input: $input) {
             ${cartFields}
@@ -101,29 +137,64 @@ export const cartApi = {
         }
       `,
       // An omitted field keeps its saved value; null clears it.
-      {
-        input: Object.fromEntries(
-          Object.entries(input).filter(([, value]) => value !== undefined),
-        ),
-      },
+      editGuard
+        ? {
+            input: filteredInput,
+            expectedEditingBookingId: editGuard.expectedEditingBookingId,
+            expectedEditingRevision: editGuard.expectedEditingRevision,
+            expectedCartRevision: editGuard.expectedCartRevision ?? null,
+          }
+        : { input: filteredInput },
     );
 
     return mapCart(data.setCartDetails);
   },
 
   // The quantity of a position is the number of selected inventory numbers.
-  add_cart_item: async (eqModelId: number, selectedItemId?: number) => {
+  add_cart_item: async (
+    eqModelId: number,
+    selectedItemId?: number,
+    editGuard?: CartEditGuard,
+  ) => {
     const data = await authenticatedGraphqlRequest<{
       addCartItem: GraphqlCart;
     }>(
+      editGuard
+        ? `
+        mutation AddCartItem(
+          $eqModelId: Int!
+          $selectedItemId: Int
+          $expectedEditingBookingId: Int
+          $expectedEditingRevision: Int
+          $expectedCartRevision: Int
+        ) {
+          addCartItem(
+            eqModelId: $eqModelId
+            selectedItemId: $selectedItemId
+            expectedEditingBookingId: $expectedEditingBookingId
+            expectedEditingRevision: $expectedEditingRevision
+            expectedCartRevision: $expectedCartRevision
+          ) {
+            ${cartFields}
+          }
+        }
       `
+        : `
         mutation AddCartItem($eqModelId: Int!, $selectedItemId: Int) {
           addCartItem(eqModelId: $eqModelId, selectedItemId: $selectedItemId) {
             ${cartFields}
           }
         }
       `,
-      { eqModelId, selectedItemId: selectedItemId ?? null },
+      editGuard
+        ? {
+            eqModelId,
+            selectedItemId: selectedItemId ?? null,
+            expectedEditingBookingId: editGuard.expectedEditingBookingId,
+            expectedEditingRevision: editGuard.expectedEditingRevision,
+            expectedCartRevision: editGuard.expectedCartRevision ?? null,
+          }
+        : { eqModelId, selectedItemId: selectedItemId ?? null },
     );
 
     return mapCart(data.addCartItem);
@@ -132,16 +203,70 @@ export const cartApi = {
   set_cart_item_selection: async (
     eqModelId: number,
     selectedItemIds: number[],
+    editGuard?: CartEditGuard,
   ) => {
     const data = await authenticatedGraphqlRequest<{
       setCartItemSelection: GraphqlCart;
     }>(
-      `mutation SetCartItemSelection($eqModelId: Int!, $selectedItemIds: [Int!]!) {
-        setCartItemSelection(eqModelId: $eqModelId, selectedItemIds: $selectedItemIds) { ${cartFields} }
-      }`,
-      { eqModelId, selectedItemIds },
+      editGuard
+        ? `mutation SetCartItemSelection(
+            $eqModelId: Int!
+            $selectedItemIds: [Int!]!
+            $expectedEditingBookingId: Int
+            $expectedEditingRevision: Int
+            $expectedCartRevision: Int
+          ) {
+            setCartItemSelection(
+              eqModelId: $eqModelId
+              selectedItemIds: $selectedItemIds
+              expectedEditingBookingId: $expectedEditingBookingId
+              expectedEditingRevision: $expectedEditingRevision
+              expectedCartRevision: $expectedCartRevision
+            ) { ${cartFields} }
+          }`
+        : `mutation SetCartItemSelection($eqModelId: Int!, $selectedItemIds: [Int!]!) {
+            setCartItemSelection(eqModelId: $eqModelId, selectedItemIds: $selectedItemIds) { ${cartFields} }
+          }`,
+      editGuard
+        ? {
+            eqModelId,
+            selectedItemIds,
+            expectedEditingBookingId: editGuard.expectedEditingBookingId,
+            expectedEditingRevision: editGuard.expectedEditingRevision,
+            expectedCartRevision: editGuard.expectedCartRevision ?? null,
+          }
+        : { eqModelId, selectedItemIds },
     );
     return mapCart(data.setCartItemSelection);
+  },
+
+  get_equipment_options_batch: async (
+    eqModelIds: number[],
+    start: string | null,
+    end: string | null,
+  ): Promise<Record<number, CartEquipmentOption[]>> => {
+    const uniqueIds = [...new Set(eqModelIds.filter((id) => id > 0))];
+    if (uniqueIds.length === 0) return {};
+    const data = await authenticatedGraphqlRequest<{
+      cartEquipmentOptionsBatch: {
+        modelId: number;
+        options: CartEquipmentOption[];
+      }[];
+    }>(
+      `query CartEquipmentOptionsBatch($eqModelIds: [Int!]!, $start: DateTime, $end: DateTime) {
+        cartEquipmentOptionsBatch(eqModelIds: $eqModelIds, start: $start, end: $end) {
+          modelId
+          options { id inventoryNumber operable available archived }
+        }
+      }`,
+      { eqModelIds: uniqueIds, start, end },
+    );
+    return Object.fromEntries(
+      data.cartEquipmentOptionsBatch.map(({ modelId, options }) => [
+        modelId,
+        options,
+      ]),
+    );
   },
 
   get_equipment_options: async (
@@ -154,7 +279,7 @@ export const cartApi = {
     }>(
       `query CartEquipmentOptions($eqModelId: Int!, $start: DateTime, $end: DateTime) {
         cartEquipmentOptions(eqModelId: $eqModelId, start: $start, end: $end) {
-          id inventoryNumber operable available
+          id inventoryNumber operable available archived
         }
       }`,
       { eqModelId, start, end },
@@ -162,114 +287,279 @@ export const cartApi = {
     return data.cartEquipmentOptions;
   },
 
-  update_cart_item_quantity: async (eqModelId: number, quantity: number) => {
+  update_cart_item_quantity: async (
+    eqModelId: number,
+    quantity: number,
+    editGuard?: CartEditGuard,
+  ) => {
     const data = await authenticatedGraphqlRequest<{
       updateCartItemQuantity: GraphqlCart;
     }>(
+      editGuard
+        ? `
+        mutation UpdateCartItemQuantity(
+          $eqModelId: Int!
+          $quantity: Int!
+          $expectedEditingBookingId: Int
+          $expectedEditingRevision: Int
+          $expectedCartRevision: Int
+        ) {
+          updateCartItemQuantity(
+            eqModelId: $eqModelId
+            quantity: $quantity
+            expectedEditingBookingId: $expectedEditingBookingId
+            expectedEditingRevision: $expectedEditingRevision
+            expectedCartRevision: $expectedCartRevision
+          ) {
+            ${cartFields}
+          }
+        }
       `
+        : `
         mutation UpdateCartItemQuantity($eqModelId: Int!, $quantity: Int!) {
           updateCartItemQuantity(eqModelId: $eqModelId, quantity: $quantity) {
             ${cartFields}
           }
         }
       `,
-      { eqModelId, quantity },
+      editGuard
+        ? {
+            eqModelId,
+            quantity,
+            expectedEditingBookingId: editGuard.expectedEditingBookingId,
+            expectedEditingRevision: editGuard.expectedEditingRevision,
+            expectedCartRevision: editGuard.expectedCartRevision ?? null,
+          }
+        : { eqModelId, quantity },
     );
 
     return mapCart(data.updateCartItemQuantity);
   },
 
-  remove_cart_item: async (eqModelId: number) => {
+  remove_cart_item: async (eqModelId: number, editGuard?: CartEditGuard) => {
     const data = await authenticatedGraphqlRequest<{
       removeCartItem: GraphqlCart;
     }>(
+      editGuard
+        ? `
+        mutation RemoveCartItem(
+          $eqModelId: Int!
+          $expectedEditingBookingId: Int
+          $expectedEditingRevision: Int
+          $expectedCartRevision: Int
+        ) {
+          removeCartItem(
+            eqModelId: $eqModelId
+            expectedEditingBookingId: $expectedEditingBookingId
+            expectedEditingRevision: $expectedEditingRevision
+            expectedCartRevision: $expectedCartRevision
+          ) {
+            ${cartFields}
+          }
+        }
       `
+        : `
         mutation RemoveCartItem($eqModelId: Int!) {
           removeCartItem(eqModelId: $eqModelId) {
             ${cartFields}
           }
         }
       `,
-      { eqModelId },
+      editGuard
+        ? {
+            eqModelId,
+            expectedEditingBookingId: editGuard.expectedEditingBookingId,
+            expectedEditingRevision: editGuard.expectedEditingRevision,
+            expectedCartRevision: editGuard.expectedCartRevision ?? null,
+          }
+        : { eqModelId },
     );
 
     return mapCart(data.removeCartItem);
   },
 
-  clear_cart: async () => {
+  clear_cart: async (editGuard?: CartEditGuard) => {
     await authenticatedGraphqlRequest<{ clearCart: boolean }>(
+      editGuard
+        ? `
+        mutation ClearCart(
+          $expectedEditingBookingId: Int
+          $expectedEditingRevision: Int
+          $expectedCartRevision: Int
+        ) {
+          clearCart(
+            expectedEditingBookingId: $expectedEditingBookingId
+            expectedEditingRevision: $expectedEditingRevision
+            expectedCartRevision: $expectedCartRevision
+          )
+        }
       `
+        : `
         mutation ClearCart {
           clearCart
         }
       `,
+      editGuard
+        ? {
+            expectedEditingBookingId: editGuard.expectedEditingBookingId,
+            expectedEditingRevision: editGuard.expectedEditingRevision,
+            expectedCartRevision: editGuard.expectedCartRevision ?? null,
+          }
+        : undefined,
     );
   },
 
   // replaceCart confirms that an edit in progress may be discarded.
-  add_booking_items_to_cart: async (bookingId: number, replaceCart = false) => {
+  add_booking_items_to_cart: async (
+    bookingId: number,
+    replaceCart = false,
+    expectedCartRevision?: number | null,
+  ) => {
+    const hasCartRev =
+      expectedCartRevision !== undefined && expectedCartRevision !== null;
     const data = await authenticatedGraphqlRequest<{
       addBookingItemsToCart: GraphqlCart;
     }>(
+      hasCartRev
+        ? `
+        mutation AddBookingItemsToCart(
+          $bookingId: Int!
+          $replaceCart: Boolean!
+          $expectedCartRevision: Int
+        ) {
+          addBookingItemsToCart(
+            bookingId: $bookingId
+            replaceCart: $replaceCart
+            expectedCartRevision: $expectedCartRevision
+          ) {
+            ${cartFields}
+          }
+        }
       `
+        : `
         mutation AddBookingItemsToCart($bookingId: Int!, $replaceCart: Boolean!) {
           addBookingItemsToCart(bookingId: $bookingId, replaceCart: $replaceCart) {
             ${cartFields}
           }
         }
       `,
-      { bookingId, replaceCart },
+      hasCartRev
+        ? { bookingId, replaceCart, expectedCartRevision }
+        : { bookingId, replaceCart },
     );
 
     return mapCart(data.addBookingItemsToCart);
   },
 
   // replaceCart confirms that the current cart may be replaced by the booking.
-  prepare_booking_edit: async (bookingId: number, replaceCart = false) => {
+  prepare_booking_edit: async (
+    bookingId: number,
+    replaceCart = false,
+    expectedCartRevision?: number | null,
+  ) => {
+    const hasCartRev =
+      expectedCartRevision !== undefined && expectedCartRevision !== null;
     const data = await authenticatedGraphqlRequest<{
       prepareBookingEdit: GraphqlCart;
     }>(
+      hasCartRev
+        ? `
+        mutation PrepareBookingEdit(
+          $bookingId: Int!
+          $replaceCart: Boolean!
+          $expectedCartRevision: Int
+        ) {
+          prepareBookingEdit(
+            bookingId: $bookingId
+            replaceCart: $replaceCart
+            expectedCartRevision: $expectedCartRevision
+          ) {
+            ${cartFields}
+          }
+        }
       `
+        : `
         mutation PrepareBookingEdit($bookingId: Int!, $replaceCart: Boolean!) {
           prepareBookingEdit(bookingId: $bookingId, replaceCart: $replaceCart) {
             ${cartFields}
           }
         }
       `,
-      { bookingId, replaceCart },
+      hasCartRev
+        ? { bookingId, replaceCart, expectedCartRevision }
+        : { bookingId, replaceCart },
     );
 
     return mapCart(data.prepareBookingEdit);
   },
 
-  create_booking_from_cart: async () => {
+  create_booking_from_cart: async (expectedCartRevision?: number | null) => {
+    const hasCartRev =
+      expectedCartRevision !== undefined && expectedCartRevision !== null;
     const data = await authenticatedGraphqlRequest<{
       createBookingFromCart: GraphqlBooking;
     }>(
+      hasCartRev
+        ? `
+        mutation CreateBookingFromCart($expectedCartRevision: Int) {
+          createBookingFromCart(expectedCartRevision: $expectedCartRevision) {
+            ${bookingFields}
+          }
+        }
       `
+        : `
         mutation CreateBookingFromCart {
           createBookingFromCart {
             ${bookingFields}
           }
         }
       `,
+      hasCartRev ? { expectedCartRevision } : undefined,
     );
 
     return mapBooking(data.createBookingFromCart);
   },
 
-  update_booking_from_cart: async (bookingId: number) => {
+  update_booking_from_cart: async (
+    bookingId: number,
+    expectedRevision?: number | null,
+    expectedCartRevision?: number | null,
+  ) => {
+    const hasCartRev =
+      expectedCartRevision !== undefined && expectedCartRevision !== null;
     const data = await authenticatedGraphqlRequest<{
       updateBookingFromCart: GraphqlBooking;
     }>(
+      hasCartRev
+        ? `
+        mutation UpdateBookingFromCart(
+          $bookingId: Int!
+          $expectedRevision: Int
+          $expectedCartRevision: Int
+        ) {
+          updateBookingFromCart(
+            bookingId: $bookingId
+            expectedRevision: $expectedRevision
+            expectedCartRevision: $expectedCartRevision
+          ) {
+            ${bookingFields}
+          }
+        }
       `
-        mutation UpdateBookingFromCart($bookingId: Int!) {
-          updateBookingFromCart(bookingId: $bookingId) {
+        : `
+        mutation UpdateBookingFromCart($bookingId: Int!, $expectedRevision: Int) {
+          updateBookingFromCart(bookingId: $bookingId, expectedRevision: $expectedRevision) {
             ${bookingFields}
           }
         }
       `,
-      { bookingId },
+      hasCartRev
+        ? {
+            bookingId,
+            expectedRevision: expectedRevision ?? null,
+            expectedCartRevision,
+          }
+        : { bookingId, expectedRevision: expectedRevision ?? null },
     );
 
     return mapBooking(data.updateBookingFromCart);

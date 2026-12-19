@@ -19,6 +19,8 @@ export interface CartDetailsDto {
 export interface CartResponseDto extends CartDetailsDto {
   id: number;
   editingBookingId: number | null;
+  editingBookingRevision?: number | null;
+  revision?: number;
   updatedAt: string;
   items: CartItemDto[];
 }
@@ -35,6 +37,7 @@ export interface CartEquipmentOption {
   inventoryNumber: string;
   operable: boolean;
   available: boolean | null;
+  archived?: boolean;
 }
 
 export interface CreateBookingFromCartResponseDto extends BookingResponseDto {}

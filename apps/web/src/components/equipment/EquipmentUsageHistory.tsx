@@ -1,7 +1,5 @@
 "use client";
 
-import { format } from "date-fns";
-import { ru } from "date-fns/locale";
 import { Search, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -19,6 +17,11 @@ import {
 } from "@/components/ui/select";
 import { useAuth } from "@/contexts/AuthContext";
 import { type BookingPage, bookingApi } from "@/lib/bookingApi";
+import {
+  formatStudioDateKey,
+  formatStudioYear,
+  STUDIO_TIME_ZONE,
+} from "@/lib/dateFormat";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
 
@@ -54,14 +57,26 @@ function usageFor(booking: BookingResponseDto, itemId: number) {
 function period(start: string, end: string) {
   const from = new Date(start);
   const to = new Date(end);
-  const sameDay = format(from, "yyyy-MM-dd") === format(to, "yyyy-MM-dd");
-  const startFormat =
-    from.getFullYear() === to.getFullYear() ? "d MMM" : "d MMM yyyy";
+  const sameDay = formatStudioDateKey(from) === formatStudioDateKey(to);
+  const sameYear = formatStudioYear(from) === formatStudioYear(to);
+  const formatDay = (date: Date, includeYear: boolean) =>
+    date.toLocaleDateString("ru-RU", {
+      timeZone: STUDIO_TIME_ZONE,
+      day: "numeric",
+      month: "short",
+      ...(includeYear && { year: "numeric" }),
+    });
+  const formatTime = (date: Date) =>
+    date.toLocaleTimeString("ru-RU", {
+      timeZone: STUDIO_TIME_ZONE,
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   return {
     dates: sameDay
-      ? format(from, "d MMM yyyy", { locale: ru })
-      : `${format(from, startFormat, { locale: ru })} — ${format(to, "d MMM yyyy", { locale: ru })}`,
-    times: `${format(from, "HH:mm")} — ${format(to, "HH:mm")}`,
+      ? formatDay(from, true)
+      : `${formatDay(from, !sameYear)} — ${formatDay(to, true)}`,
+    times: `${formatTime(from)} — ${formatTime(to)} МСК`,
   };
 }
 

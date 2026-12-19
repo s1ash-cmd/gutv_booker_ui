@@ -1,3 +1,9 @@
+import {
+  formatStudioDateKey,
+  formatStudioYear,
+  STUDIO_TIME_ZONE,
+} from "@/lib/dateFormat";
+
 export const bookingStatusNames: Record<string, string> = {
   Pending: "Ожидает",
   Approved: "Одобрено",
@@ -15,18 +21,23 @@ export const bookingStatusColors: Record<string, string> = {
 export function formatBookingPeriod(startValue: string, endValue: string) {
   const start = new Date(startValue);
   const end = new Date(endValue);
-  const currentYear = new Date().getFullYear();
+  const currentYear = formatStudioYear(new Date());
   const day = (date: Date) =>
     date.toLocaleDateString("ru-RU", {
+      timeZone: STUDIO_TIME_ZONE,
       day: "numeric",
       month: "short",
-      ...(date.getFullYear() !== currentYear && { year: "numeric" }),
+      ...(formatStudioYear(date) !== currentYear && { year: "numeric" }),
     });
   const time = (date: Date) =>
-    date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  return start.toDateString() === end.toDateString()
-    ? `${day(start)}, ${time(start)} – ${time(end)}`
-    : `${day(start)}, ${time(start)} – ${day(end)}, ${time(end)}`;
+    date.toLocaleTimeString("ru-RU", {
+      timeZone: STUDIO_TIME_ZONE,
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  return formatStudioDateKey(start) === formatStudioDateKey(end)
+    ? `${day(start)}, ${time(start)} – ${time(end)} МСК`
+    : `${day(start)}, ${time(start)} – ${day(end)}, ${time(end)} МСК`;
 }
 
 const pluralRules = new Intl.PluralRules("ru");

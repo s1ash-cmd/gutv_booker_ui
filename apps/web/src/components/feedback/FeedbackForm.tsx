@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { type FeedbackKind, feedbackApi } from "@/lib/feedbackApi";
 import { getErrorMessage } from "@/lib/userFacingMessages";
+import { randomId } from "@/lib/utils";
 import {
   FeedbackDetails,
   FeedbackStatusBadge,
@@ -134,7 +135,7 @@ function SignedInFeedback() {
         submission.current.files !== files
       ) {
         submission.current = {
-          id: crypto.randomUUID(),
+          id: randomId(),
           kind,
           subject: cleanSubject,
           message: cleanMessage,

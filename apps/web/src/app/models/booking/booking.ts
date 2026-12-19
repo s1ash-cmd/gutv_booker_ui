@@ -45,7 +45,7 @@ export interface BookingResponseDto {
   endTime: string;
   status: string;
   equipmentModelIds: BookingItemDto[];
-  warnings: Record<string, any>;
+  warnings: Record<string, unknown>;
   comment: string | null;
   adminComment?: string | null;
 }

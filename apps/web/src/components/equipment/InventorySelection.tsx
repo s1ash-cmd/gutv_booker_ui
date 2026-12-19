@@ -9,18 +9,24 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cartApi } from "@/lib/cartApi";
+import { studioDatetimeLocalToUtcIso } from "@/lib/dateFormat";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
 
 function bookingPeriod(start: string, end: string) {
-  const from = new Date(start);
-  const to = new Date(end);
-  return Number.isFinite(from.getTime()) &&
-    Number.isFinite(to.getTime()) &&
-    from < to
-    ? { start: from.toISOString(), end: to.toISOString() }
+  const fromIso = studioDatetimeLocalToUtcIso(start);
+  const toIso = studioDatetimeLocalToUtcIso(end);
+  return fromIso && toIso && Date.parse(fromIso) < Date.parse(toIso)
+    ? { start: fromIso, end: toIso }
     : { start: null, end: null };
 }
+
+export type PrefetchedInventoryOptions = {
+  loaded: boolean;
+  options: CartEquipmentOption[];
+  error: string | null;
+  onRefresh: () => void;
+};
 
 export function InventorySelection({
   modelId,
@@ -33,6 +39,7 @@ export function InventorySelection({
   presentation = "dropdown",
   trigger = "field",
   onConfirmEmpty,
+  prefetched,
 }: {
   modelId: number;
   selectedItemIds: number[];
@@ -45,6 +52,7 @@ export function InventorySelection({
   /** "chip" renders a compact inline pill instead of a full-width field. */
   trigger?: "field" | "chip";
   onConfirmEmpty?: () => Promise<void>;
+  prefetched?: PrefetchedInventoryOptions;
 }) {
   const [result, setResult] = useState<{
     key: string;
@@ -56,8 +64,10 @@ export function InventorySelection({
   const [search, setSearch] = useState("");
   const { start, end } = bookingPeriod(startTime, endTime);
   const requestKey = `${modelId}:${start}:${end}:${editingBookingId}:${refresh}`;
+  const isPrefetched = prefetched !== undefined;
 
   useEffect(() => {
+    if (isPrefetched) return;
     let active = true;
     void cartApi.get_equipment_options(modelId, start, end).then(
       (options) => {
@@ -75,38 +85,54 @@ export function InventorySelection({
     return () => {
       active = false;
     };
-  }, [modelId, start, end, requestKey]);
+  }, [isPrefetched, modelId, start, end, requestKey]);
 
-  const loaded = result?.key === requestKey;
-  const options = loaded ? result.options : [];
+  const loaded = isPrefetched ? prefetched.loaded : result?.key === requestKey;
+  const loadError = isPrefetched
+    ? prefetched.error
+    : loaded
+      ? (result?.error ?? null)
+      : null;
+  const options = isPrefetched
+    ? prefetched.options
+    : loaded
+      ? (result?.options ?? [])
+      : [];
   const query = search.trim().toLocaleLowerCase("ru");
   const filtered = options.filter((option) =>
     option.inventoryNumber.toLocaleLowerCase("ru").includes(query),
   );
   const selectable = filtered.filter(
-    (option) => option.operable && option.available !== false,
+    (option) =>
+      !option.archived && option.operable && option.available !== false,
   );
   const allSelected =
     selectable.length > 0 &&
     selectable.every((option) => selectedItemIds.includes(option.id));
   const missingIds =
-    loaded && !result.error
+    loaded && !loadError
       ? selectedItemIds.filter(
           (id) => !options.some((option) => option.id === id),
         )
       : [];
+  const hasArchivedSelected = options.some(
+    (option) => selectedItemIds.includes(option.id) && option.archived,
+  );
   const hasConflict =
     missingIds.length > 0 ||
     options.some(
       (option) =>
         selectedItemIds.includes(option.id) &&
-        (!option.operable || option.available === false),
+        (option.archived || !option.operable || option.available === false),
     );
+  const knownOptions = isPrefetched
+    ? prefetched.options
+    : (result?.options ?? []);
   const selectedLabels = selectedItemIds
     .slice(0, 2)
     .map(
       (id) =>
-        result?.options.find((option) => option.id === id)?.inventoryNumber ??
+        knownOptions.find((option) => option.id === id)?.inventoryNumber ??
         null,
     );
   const summary = selectedLabels.some((label) => label === null)
@@ -150,7 +176,7 @@ export function InventorySelection({
           disabled={
             disabled ||
             !loaded ||
-            !!result.error ||
+            !!loadError ||
             selectable.length === 0 ||
             allSelected
           }
@@ -181,7 +207,10 @@ export function InventorySelection({
             aria-label="Обновить доступность"
             className="rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40"
             disabled={disabled || !loaded}
-            onClick={() => setRefresh((value) => value + 1)}
+            onClick={() => {
+              if (isPrefetched) prefetched.onRefresh();
+              else setRefresh((value) => value + 1);
+            }}
           >
             <RefreshCw className="size-3.5" />
           </button>
@@ -192,9 +221,9 @@ export function InventorySelection({
           <output className="block px-2 py-5 text-center text-sm text-muted-foreground">
             Загрузка номеров…
           </output>
-        ) : result.error ? (
+        ) : loadError ? (
           <p className="px-2 py-3 text-sm text-destructive" role="alert">
-            {result.error}
+            {loadError}
           </p>
         ) : (
           <fieldset disabled={disabled}>
@@ -204,14 +233,18 @@ export function InventorySelection({
             {filtered.map((option) => {
               const checked = selectedItemIds.includes(option.id);
               const unavailable =
-                !option.operable || option.available === false;
-              const status = !option.operable
-                ? "Неисправен"
-                : option.available === false
-                  ? "Занят"
-                  : option.available === true
-                    ? "Свободен"
-                    : "Исправен";
+                Boolean(option.archived) ||
+                !option.operable ||
+                option.available === false;
+              const status = option.archived
+                ? "Удалён из каталога"
+                : !option.operable
+                  ? "Неисправен"
+                  : option.available === false
+                    ? "Занят"
+                    : option.available === true
+                      ? "Свободен"
+                      : "Исправен";
               return (
                 <label
                   key={option.id}
@@ -308,14 +341,17 @@ export function InventorySelection({
 
   const isEmpty = selectedItemIds.length === 0;
   const chipLabels =
-    loaded && !result.error
+    loaded && !loadError
       ? selectedItemIds.map((id) => {
           const option = options.find((item) => item.id === id);
           return {
             id,
             label: option?.inventoryNumber ?? `ID ${id}`,
             unavailable:
-              !option || !option.operable || option.available === false,
+              !option ||
+              Boolean(option.archived) ||
+              !option.operable ||
+              option.available === false,
           };
         })
       : null;
@@ -402,7 +438,9 @@ export function InventorySelection({
       </Popover>
       {hasConflict && (
         <p className="mt-1.5 text-xs text-destructive">
-          Проверьте выбранные номера: есть недоступные экземпляры.
+          {hasArchivedSelected || missingIds.length > 0
+            ? "Часть выбранных экземпляров удалена из каталога или недоступна. Снимите их выбор или выберите замену."
+            : "Проверьте выбранные номера: есть недоступные экземпляры."}
         </p>
       )}
     </div>

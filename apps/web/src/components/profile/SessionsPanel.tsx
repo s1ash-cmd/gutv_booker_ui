@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { authApi } from "@/lib/authApi";
+import { formatStudioDateTimeNumeric } from "@/lib/dateFormat";
 import { sessionApi, type UserSession } from "@/lib/sessionApi";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 
@@ -57,12 +58,7 @@ const sessionForms: Record<string, string> = {
   other: "активной сессии",
 };
 
-function formatDate(value: string) {
-  return new Date(value).toLocaleString("ru-RU", {
-    dateStyle: "short",
-    timeStyle: "short",
-  });
-}
+const formatDate = formatStudioDateTimeNumeric;
 
 export function SessionsPanel() {
   const { setUser, logout } = useAuth();
@@ -73,13 +69,16 @@ export function SessionsPanel() {
   const [confirmAll, setConfirmAll] = useState(false);
   const mounted = useRef(false);
   const generation = useRef(0);
+  const hasLoadedRef = useRef(false);
+  const busyRef = useRef(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (background = false) => {
     const request = ++generation.current;
-    setLoading(true);
+    if (!background || !hasLoadedRef.current) setLoading(true);
     try {
       const result = await sessionApi.list();
       if (mounted.current && generation.current === request) {
+        hasLoadedRef.current = true;
         setSessions(result);
         setError(null);
       }
@@ -94,8 +93,10 @@ export function SessionsPanel() {
 
   useEffect(() => {
     mounted.current = true;
-    void load();
-    const onFocus = () => void load();
+    void load(false);
+    const onFocus = () => {
+      if (!busyRef.current) void load(true);
+    };
     window.addEventListener("focus", onFocus);
     return () => {
       mounted.current = false;
@@ -105,26 +106,38 @@ export function SessionsPanel() {
   }, [load]);
 
   const revoke = async (session: UserSession) => {
+    if (busyRef.current) return;
     if (session.isCurrent) {
-      await logout();
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        await logout();
+      } finally {
+        busyRef.current = false;
+        if (mounted.current) setBusy(false);
+      }
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     // Invalidate any list request started before the revocation.
     generation.current += 1;
     try {
       await sessionApi.revoke(session.id);
-      if (mounted.current) await load();
+      if (mounted.current) await load(true);
     } catch (err) {
       if (mounted.current)
         setError(getErrorMessage(err, "Не удалось завершить сессию"));
     } finally {
+      busyRef.current = false;
       if (mounted.current) setBusy(false);
     }
   };
 
   const logoutAll = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -137,6 +150,7 @@ export function SessionsPanel() {
       if (mounted.current)
         setError(getErrorMessage(err, "Не удалось завершить сессии"));
     } finally {
+      busyRef.current = false;
       if (mounted.current) {
         setBusy(false);
         setConfirmAll(false);
@@ -146,7 +160,9 @@ export function SessionsPanel() {
 
   return (
     <div className="space-y-3">
-      {error && <ErrorMessage message={error} />}
+      {error && (
+        <ErrorMessage message={error} onRetry={() => void load(false)} />
+      )}
       <ProfileSection
         title="Устройства"
         footer={
@@ -209,7 +225,7 @@ export function SessionsPanel() {
             />
           ))
         )}
-        {!loading && sessions.length === 0 && (
+        {!loading && !error && sessions.length === 0 && (
           <ProfileNote>Нет активных сессий</ProfileNote>
         )}
       </ProfileSection>

@@ -591,3 +591,18 @@ test("calendar keeps completed bookings and excludes cancellations and other dat
     "Completed",
   ]);
 });
+
+test("admin booking page query passes excludePending when requested", async () => {
+  const harness = apiHarness({
+    bookingsPage: pageResult(1, [graphqlBooking], 12),
+  });
+  await harness.bookingApi.get_page("all", {
+    page: 1,
+    search: "",
+    status: "all",
+    oldestFirst: false,
+    excludePending: true,
+  });
+  assert.match(harness.calls[0].query, /excludePending: \$excludePending/);
+  assert.equal(harness.calls[0].variables.excludePending, true);
+});

@@ -8,13 +8,11 @@ import {
   SquareTerminal,
   Sun,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 
-import LogoDark from "@/assets/favicon-dark.svg";
-import LogoLight from "@/assets/favicon-light.svg";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import { MobileMenu } from "@/components/layout/MobileMenu";
 import {
   getInitials,
@@ -40,24 +38,8 @@ export function Header() {
   const { resolvedTheme, setTheme } = useTheme();
   const currentTheme = resolvedTheme ?? "dark";
   const { user, isAuth, logout, isLoading } = useAuth();
-  if (isLoading) {
-    return (
-      <header className="sticky top-0 z-50 w-full border-b border-border/50 bg-background/95 backdrop-blur-xl">
-        <div className="container flex h-14 items-center justify-between mx-auto px-4 md:px-8">
-          <output aria-live="polite">
-            <span
-              className="block h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent"
-              aria-hidden="true"
-            />
-            <span className="sr-only">Загрузка профиля</span>
-          </output>
-        </div>
-      </header>
-    );
-  }
-
   const isAdmin = isAdminRole(user?.role);
-  const canOpenCart = canBookEquipment(user?.role);
+  const canOpenCart = !isLoading && canBookEquipment(user?.role);
   const personalDashboardHref = "/dashboard/bookings/my";
   const personalDashboardLabel = "Мои бронирования";
   return (
@@ -66,20 +48,7 @@ export function Header() {
         <div className="flex items-center gap-2 lg:gap-6">
           <MobileMenu />
           <Link href="/" className="flex items-center space-x-2">
-            <div className="relative w-8 h-8">
-              <Image
-                src={LogoDark}
-                alt="Logo"
-                fill
-                className="dark:hidden object-contain"
-              />
-              <Image
-                src={LogoLight}
-                alt="Logo"
-                fill
-                className="hidden dark:block object-contain"
-              />
-            </div>
+            <BrandLogo />
             <span className="font-bold inline-block text-foreground">
               GUtv booker
             </span>
@@ -133,7 +102,18 @@ export function Header() {
             <Moon className="absolute h-[1.1rem] w-[1.1rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
           </Button>
 
-          {isAuth && user ? (
+          {isLoading ? (
+            <output
+              aria-live="polite"
+              className="ml-2 flex h-9 w-9 items-center justify-center"
+            >
+              <span
+                className="block h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent"
+                aria-hidden="true"
+              />
+              <span className="sr-only">Загрузка профиля</span>
+            </output>
+          ) : isAuth && user ? (
             <div className="flex items-center gap-2 ml-2">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

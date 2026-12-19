@@ -169,18 +169,21 @@ async function providerHarness(initialId = 1) {
   };
 }
 
-test("a page load shows the account from its access token, then the fresh profile", async () => {
+test("a page load shows the account from its access token, then the fresh profile without remounting", async () => {
   const harness = await providerHarness();
+  assert.equal(harness.subtreeKey, "initial");
   assert.equal(harness.view.user.id, "1");
   assert.equal(harness.view.isLoading, true);
   await harness.respond(0, user(1));
   assert.equal(harness.view.user.name, "Fresh 1");
   assert.equal(harness.view.isLoading, false);
+  assert.equal(harness.subtreeKey, "initial");
   harness.unmount();
 });
 
-test("an anonymous visit finishes loading without any request", async () => {
+test("an anonymous visit finishes loading without any request or remount", async () => {
   const harness = await providerHarness(null);
+  assert.equal(harness.subtreeKey, "initial");
   assert.equal(harness.view.user, null);
   assert.equal(harness.view.isLoading, false);
   assert.equal(harness.requests.length, 0);

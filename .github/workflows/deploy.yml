@@ -19,10 +19,10 @@ jobs:
     env:
       GIT_TERMINAL_PROMPT: "0"
     steps:
-      - name: Build and deploy on server
+      - name: Verify, build, and deploy on server
         shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
           export PATH=/usr/local/bin:/usr/bin:/bin
           exec 9>/opt/gutv/src/.deploy.lock
           flock -w 1800 9
@@ -30,18 +30,155 @@ jobs:
           test "$(git branch --show-current)" = master
           sudo -n -l /usr/bin/systemctl restart gutv-ui.service >/dev/null
           git pull --ff-only origin master
+
           # Keep supporting the existing server environment file during migration.
           if [ ! -s apps/web/.env.production ] && [ -s .env.production ]; then
             cp .env.production apps/web/.env.production
           fi
           cd apps/web
           test -s .env.production
+
           npm ci
+          npm test
+          npx tsc --noEmit
+          npm run lint
           npm run build
-          rsync -a --delete .next package.json package-lock.json public next.config.ts /opt/gutv/ui/
-          cp .env.production /opt/gutv/ui/.env.production
-          cd /opt/gutv/ui
-          npm ci --omit=dev --ignore-scripts
+
+          # Assemble production release and node_modules in a staging directory
+          # so a failed install never leaves /opt/gutv/ui in a half-deployed state.
+          stage_dir="$(mktemp -d /opt/gutv/.ui-release.XXXXXX)"
+          backup_dir="$(mktemp -d /opt/gutv/.ui-backup.XXXXXX)"
+          deploy_started=0
+          deploy_succeeded=0
+          rollback_in_progress=0
+          rollback_succeeded=0
+
+          cleanup() {
+            rm -rf "$stage_dir"
+            if [ "$deploy_started" -eq 0 ] || [ "$deploy_succeeded" -eq 1 ] || [ "$rollback_succeeded" -eq 1 ]; then
+              rm -rf "$backup_dir"
+            else
+              echo "Backup preserved for manual recovery at: $backup_dir" >&2
+            fi
+          }
+          trap cleanup EXIT
+
+          chmod 0755 "$stage_dir" "$backup_dir"
+
+          rsync -a .next package.json package-lock.json public next.config.ts "$stage_dir/"
+          (cd "$stage_dir" && npm ci --omit=dev --ignore-scripts)
+          chmod -R a+rX "$stage_dir"
+
+          ui_port="$(systemctl show -p Environment --value gutv-ui.service 2>/dev/null | tr ' ' '\n' | sed -n 's/^PORT=//p' | head -n1 || true)"
+          if [ -z "$ui_port" ]; then
+            env_file="$(systemctl show -p EnvironmentFiles --value gutv-ui.service 2>/dev/null | awk '{print $1}' | sed 's/^-//' || true)"
+            if [ -n "$env_file" ] && [ -r "$env_file" ]; then
+              ui_port="$(sed -n 's/^PORT=//p' "$env_file" | head -n1 | tr -d '"' || true)"
+            fi
+          fi
+          health_url="${UI_HEALTH_URL:-http://127.0.0.1:${ui_port:-3000}/}"
+
+          wait_for_health() {
+            local attempt
+            for attempt in $(seq 1 15); do
+              if systemctl is-active --quiet gutv-ui.service && curl -fsS --max-time 3 "$health_url" >/dev/null; then
+                return 0
+              fi
+              sleep 2
+            done
+            return 1
+          }
+
+          rollback() {
+            if [ "$rollback_in_progress" -eq 1 ]; then
+              return 1
+            fi
+            rollback_in_progress=1
+            trap - ERR
+            set +e
+
+            echo "Frontend deployment failed. Attempting automatic rollback from $backup_dir..." >&2
+            if [ -z "$(ls -A "$backup_dir" 2>/dev/null)" ]; then
+              echo "Rollback skipped: backup directory $backup_dir is empty." >&2
+              return 1
+            fi
+
+            local rollback_ok=1
+            if ! rsync -a --delete --exclude='.env*' "$backup_dir/" /opt/gutv/ui/; then
+              echo "Rollback rsync failed! Backup preserved at: $backup_dir" >&2
+              rollback_ok=0
+            fi
+            if [ "$rollback_ok" -eq 1 ] && ! chmod 0755 /opt/gutv/ui; then
+              echo "Rollback chmod failed! Backup preserved at: $backup_dir" >&2
+              rollback_ok=0
+            fi
+            if [ "$rollback_ok" -eq 1 ] && ! sudo -n systemctl restart gutv-ui.service; then
+              echo "Rollback systemctl restart failed! Backup preserved at: $backup_dir" >&2
+              rollback_ok=0
+            fi
+            if [ "$rollback_ok" -eq 1 ] && ! wait_for_health; then
+              echo "Rolled-back frontend failed health check ($health_url)! Backup preserved at: $backup_dir" >&2
+              rollback_ok=0
+            fi
+
+            if [ "$rollback_ok" -eq 1 ]; then
+              rollback_succeeded=1
+              echo "Rollback succeeded and previous frontend release is healthy ($health_url)." >&2
+            else
+              echo "ROLLBACK INCOMPLETE. Manual recovery backup preserved at: $backup_dir" >&2
+              systemctl status --no-pager gutv-ui.service >&2 || true
+            fi
+            return 1
+          }
+
+          on_error() {
+            local exit_code=$?
+            trap - ERR
+            if [ "$deploy_started" -eq 1 ] && [ "$rollback_in_progress" -eq 0 ]; then
+              rollback || true
+            fi
+            exit "$exit_code"
+          }
+
+          on_signal() {
+            local sig="$1"
+            local code="$2"
+            trap - ERR
+            if [ "$rollback_in_progress" -eq 1 ]; then
+              trap - TERM INT HUP
+              echo "Received SIG${sig} during rollback. Preserving backup at: $backup_dir" >&2
+              exit "$code"
+            fi
+            echo "Received SIG${sig} during frontend deployment." >&2
+            if [ "$deploy_started" -eq 1 ]; then
+              rollback || true
+            fi
+            trap - TERM INT HUP
+            exit "$code"
+          }
+
+          trap 'on_signal TERM 143' TERM
+          trap 'on_signal INT 130' INT
+          trap 'on_signal HUP 129' HUP
+
+          # Snapshot previous release for automatic rollback; never overwrite/delete live .env.production.
+          if [ -d /opt/gutv/ui ]; then
+            rsync -a --exclude='.env*' /opt/gutv/ui/ "$backup_dir/"
+          fi
+
+          # From this point any error or termination signal triggers rollback; backup is only
+          # removed after the new release or the restored release passes health checks.
+          deploy_started=1
+          trap on_error ERR
+
+          rsync -a --delete --exclude='.env*' "$stage_dir/" /opt/gutv/ui/
+          if [ ! -s /opt/gutv/ui/.env.production ]; then
+            cp .env.production /opt/gutv/ui/.env.production
+          fi
+          chmod 0755 /opt/gutv/ui
           sudo -n systemctl restart gutv-ui.service
-          sleep 3
-          systemctl is-active --quiet gutv-ui.service
+          wait_for_health
+
+          deploy_succeeded=1
+          trap - ERR TERM INT HUP
+          exit 0

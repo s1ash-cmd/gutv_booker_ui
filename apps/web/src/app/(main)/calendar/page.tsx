@@ -23,28 +23,19 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { bookingApi } from "@/lib/bookingApi";
 import { bookingForms, pluralize } from "@/lib/bookingPresentation";
+import { formatStudioDayTime, studioDayBoundsMs } from "@/lib/dateFormat";
 import { cn } from "@/lib/utils";
 
-function getBookingDates(booking: BookingCalendarItemDto) {
-  return {
-    start: new Date(booking.startTime),
-    end: new Date(booking.endTime),
-  };
-}
-
 function overlapsDay(booking: BookingCalendarItemDto, day: Date) {
-  const { start, end } = getBookingDates(booking);
-  const dayStart = new Date(day);
-  dayStart.setHours(0, 0, 0, 0);
-  const dayEnd = new Date(day);
-  dayEnd.setHours(23, 59, 59, 999);
-
-  return start <= dayEnd && end > dayStart;
+  const { startMs, endMs } = studioDayBoundsMs(day);
+  return (
+    Date.parse(booking.startTime) < endMs &&
+    Date.parse(booking.endTime) > startMs
+  );
 }
 
 function formatBookingPeriod(booking: BookingCalendarItemDto) {
-  const { start, end } = getBookingDates(booking);
-  return `${format(start, "d MMM HH:mm", { locale: ru })} - ${format(end, "d MMM HH:mm", { locale: ru })}`;
+  return `${formatStudioDayTime(booking.startTime)} — ${formatStudioDayTime(booking.endTime)} МСК`;
 }
 
 export default function CalendarPage() {
@@ -56,15 +47,21 @@ export default function CalendarPage() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const monthStart = startOfMonth(month);
   const monthEnd = endOfMonth(month);
   const calendarStart = startOfWeek(monthStart, { weekStartsOn: 1 });
   const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: 1 });
-  const calendarStartIso = calendarStart.toISOString();
-  const calendarEndIso = calendarEnd.toISOString();
+  const calendarStartIso = new Date(
+    studioDayBoundsMs(calendarStart).startMs,
+  ).toISOString();
+  const calendarEndIso = new Date(
+    studioDayBoundsMs(calendarEnd).endMs,
+  ).toISOString();
 
   useEffect(() => {
+    void reloadKey;
     if (isLoading) {
       return;
     }
@@ -100,7 +97,7 @@ export default function CalendarPage() {
     return () => {
       cancelled = true;
     };
-  }, [isAuth, isLoading, router, calendarStartIso, calendarEndIso]);
+  }, [isAuth, isLoading, router, calendarStartIso, calendarEndIso, reloadKey]);
 
   const filteredBookings = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -196,7 +193,12 @@ export default function CalendarPage() {
           />
         </div>
 
-        {error && <ErrorMessage message={error} />}
+        {error && (
+          <ErrorMessage
+            message={error}
+            onRetry={() => setReloadKey((value) => value + 1)}
+          />
+        )}
 
         <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
           <section className="overflow-hidden rounded-xl border border-border bg-card">

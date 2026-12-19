@@ -489,3 +489,587 @@ test("inventory choice changes join the checkout queue and late responses cannot
   await rejected;
   assert.deepEqual(store.getSnapshot().cart, {});
 });
+
+test("booking edit sends captured revision and preserves draft on revision conflict", async () => {
+  const env = environment(1);
+  const store = env.create();
+  let capturedRevision = null;
+  let editingId = null;
+  let editingRev = null;
+  env.api.prepare_booking_edit = async (bookingId) => {
+    editingId = bookingId;
+    editingRev = 4;
+    return {
+      ...env.snapshot(),
+      editingBookingId: editingId,
+      editingBookingRevision: editingRev,
+      reason: "Исходная причина",
+    };
+  };
+  const origSetDetails = env.api.set_cart_details;
+  env.api.set_cart_details = async (details) => ({
+    ...(await origSetDetails(details)),
+    editingBookingId: editingId,
+    editingBookingRevision: editingRev,
+  });
+  env.api.update_booking_from_cart = async (_bookingId, expectedRevision) => {
+    capturedRevision = expectedRevision;
+    throw new Error("Бронирование изменилось");
+  };
+
+  await store.prepareBookingEdit(77);
+  assert.equal(store.getSnapshot().editingBookingRevision, 4);
+  store.updateCartDraft({ reason: "Обновлённый черновик" });
+
+  await assert.rejects(
+    store.submitBookingFromCart({ reason: "Обновлённый черновик" }, 77),
+    /Бронирование изменилось/,
+  );
+  assert.equal(capturedRevision, 4);
+  assert.equal(store.getSnapshot().editingBookingId, 77);
+  assert.equal(store.getSnapshot().editingBookingRevision, 4);
+  assert.equal(store.getSnapshot().cartDraft.reason, "Обновлённый черновик");
+  assert.ok(store.getSnapshot().cart[1]);
+});
+
+test("stale tab rev 4 cannot overwrite booking after another tab reopened rev 5", async () => {
+  const env = environment(1);
+  const store = env.create();
+  let setDetailsGuard = null;
+  let updateCalled = false;
+
+  env.api.prepare_booking_edit = async (bookingId) => ({
+    ...env.snapshot(),
+    editingBookingId: bookingId,
+    editingBookingRevision: 4,
+    reason: "Версия 4",
+  });
+  env.api.set_cart_details = async (details, editGuard) => {
+    setDetailsGuard = editGuard;
+    // Simulate another tab having reopened the same booking at rev 5
+    return {
+      ...env.snapshot(),
+      ...details,
+      editingBookingId: 77,
+      editingBookingRevision: 5,
+    };
+  };
+  env.api.update_booking_from_cart = async () => {
+    updateCalled = true;
+    return { id: 77 };
+  };
+
+  await store.prepareBookingEdit(77);
+  assert.equal(store.getSnapshot().editingBookingRevision, 4);
+  store.updateCartDraft({ reason: "Правка со старой вкладки" });
+
+  await assert.rejects(
+    store.submitBookingFromCart({ reason: "Правка со старой вкладки" }, 77),
+    (err) =>
+      err?.details?.[0]?.extensions?.code === "BOOKING_CHANGED" &&
+      /изменились/i.test(err.message),
+  );
+  assert.deepEqual(setDetailsGuard, {
+    expectedEditingBookingId: 77,
+    expectedEditingRevision: 4,
+  });
+  assert.equal(updateCalled, false);
+  assert.equal(store.getSnapshot().editingBookingRevision, 4);
+  assert.equal(
+    store.getSnapshot().cartDraft.reason,
+    "Правка со старой вкладки",
+  );
+});
+
+test("server UTC timestamps map to Moscow (UTC+3) datetime-local strings", async () => {
+  const env = environment(1);
+  const store = env.create();
+  await store.refreshCart();
+  assert.equal(store.getSnapshot().cartDraft.startTime, "2026-10-10T12:00");
+  assert.equal(store.getSnapshot().cartDraft.endTime, "2026-10-10T21:00");
+});
+
+test("core subscribers ignore draft typing and sessionStorage writes are debounced until flush", async () => {
+  const env = environment(1);
+  let storageWrites = 0;
+  const origSetItem = env.storage.setItem;
+  env.storage.setItem = (key, value) => {
+    storageWrites += 1;
+    return origSetItem(key, value);
+  };
+  const store = env.create();
+  await store.refreshCart();
+  const writesAfterRefresh = storageWrites;
+
+  let coreNotifications = 0;
+  let draftNotifications = 0;
+  const unsubCore = store.subscribeCore(() => {
+    coreNotifications += 1;
+  });
+  const unsubDraft = store.subscribeDraft(() => {
+    draftNotifications += 1;
+  });
+
+  try {
+    store.updateCartDraft({ reason: "a" });
+    store.updateCartDraft({ reason: "ab" });
+    store.updateCartDraft({ reason: "abc" });
+    assert.equal(coreNotifications, 0);
+    assert.equal(draftNotifications, 3);
+    assert.equal(storageWrites, writesAfterRefresh);
+
+    store.flushDraft();
+    assert.equal(storageWrites, writesAfterRefresh + 1);
+    const saved = JSON.parse([...env.values.values()][0]);
+    assert.equal(saved.draft.reason, "abc");
+  } finally {
+    unsubCore();
+    unsubDraft();
+  }
+});
+
+test("reloaded store detects persisted draft revision mismatch (4 vs 5) without mixing or losing edits", async () => {
+  const env = environment(1);
+  let serverRev = 4;
+  let serverReason = "Server rev 4";
+  env.api.prepare_booking_edit = async (bookingId) => ({
+    ...env.snapshot(),
+    editingBookingId: bookingId,
+    editingBookingRevision: serverRev,
+    reason: serverReason,
+  });
+  env.api.get_my_cart = async () => ({
+    ...env.snapshot(),
+    editingBookingId: 77,
+    editingBookingRevision: serverRev,
+    reason: serverReason,
+  });
+  let submitted = false;
+  env.api.update_booking_from_cart = async () => {
+    submitted = true;
+    return { id: 77 };
+  };
+
+  const tab1 = env.create();
+  await tab1.prepareBookingEdit(77);
+  tab1.updateCartDraft({ reason: "Old tab" });
+  tab1.flushDraft();
+
+  // Another tab reopens booking 77 at rev 5 with a new reason.
+  serverRev = 5;
+  serverReason = "Server rev 5";
+
+  // Reload with the same sessionStorage.
+  const reloaded = env.create();
+  await reloaded.refreshCart();
+
+  // Old local edit is NOT silently mixed into rev 5 and NOT silently lost.
+  assert.equal(reloaded.getSnapshot().editingBookingRevision, 5);
+  assert.equal(reloaded.getSnapshot().cartDraft.reason, "Server rev 5");
+  assert.ok(reloaded.getSnapshot().draftConflict);
+  assert.equal(
+    reloaded.getSnapshot().draftConflict.localDraft.reason,
+    "Old tab",
+  );
+  assert.equal(
+    reloaded.getSnapshot().draftConflict.localEditingBookingRevision,
+    4,
+  );
+  assert.equal(
+    reloaded.getSnapshot().draftConflict.remoteEditingBookingRevision,
+    5,
+  );
+
+  // Submitting before resolving conflict is blocked.
+  await assert.rejects(
+    reloaded.submitBookingFromCart({ reason: "Old tab" }, 77),
+    (err) => err?.details?.[0]?.extensions?.code === "BOOKING_CHANGED",
+  );
+  assert.equal(submitted, false);
+
+  // Explicit choice: apply local edits onto rev 5.
+  reloaded.resolveDraftConflictApplyLocal();
+  assert.equal(reloaded.getSnapshot().draftConflict, null);
+  assert.equal(reloaded.getSnapshot().cartDraft.reason, "Old tab");
+
+  // Also test keep-remote choice on a fresh reload with a legacy (unknown revision) persisted draft.
+  env.values.set(
+    "gutv-booker:cart-draft:1:session-a:User",
+    JSON.stringify({
+      sessionKey: "1:session-a:User",
+      draft: {
+        reason: "Legacy unknown rev",
+        startTime: "",
+        endTime: "",
+        comment: "",
+      },
+      dirtyFields: ["reason"],
+      editingBookingId: 77,
+    }),
+  );
+  const legacyReloaded = env.create();
+  await legacyReloaded.refreshCart();
+  assert.equal(legacyReloaded.getSnapshot().cartDraft.reason, "Server rev 5");
+  assert.ok(legacyReloaded.getSnapshot().draftConflict);
+  assert.equal(
+    legacyReloaded.getSnapshot().draftConflict.localEditingBookingRevision,
+    null,
+  );
+  assert.equal(
+    legacyReloaded.getSnapshot().draftConflict.localDraft.reason,
+    "Legacy unknown rev",
+  );
+  legacyReloaded.resolveDraftConflictKeepRemote();
+  assert.equal(legacyReloaded.getSnapshot().draftConflict, null);
+  assert.equal(legacyReloaded.getSnapshot().cartDraft.reason, "Server rev 5");
+});
+
+test("in-page refreshCart without reload detects rev 4 -> rev 5 conflict and preserves local draft", async () => {
+  const env = environment(1);
+  let serverRev = 4;
+  let serverReason = "Server rev 4";
+  env.api.prepare_booking_edit = async (bookingId) => ({
+    ...env.snapshot(),
+    editingBookingId: bookingId,
+    editingBookingRevision: serverRev,
+    reason: serverReason,
+  });
+  env.api.get_my_cart = async () => ({
+    ...env.snapshot(),
+    editingBookingId: 77,
+    editingBookingRevision: serverRev,
+    reason: serverReason,
+  });
+
+  const store = env.create();
+  await store.prepareBookingEdit(77);
+  store.updateCartDraft({ reason: "Open tab unsaved" });
+
+  // Server advances to rev 5 while page stays open.
+  serverRev = 5;
+  serverReason = "Server rev 5";
+  await store.refreshCart();
+
+  assert.equal(store.getSnapshot().editingBookingRevision, 5);
+  assert.equal(store.getSnapshot().cartDraft.reason, "Server rev 5");
+  assert.ok(store.getSnapshot().draftConflict);
+  assert.equal(
+    store.getSnapshot().draftConflict.localDraft.reason,
+    "Open tab unsaved",
+  );
+  assert.equal(
+    store.getSnapshot().draftConflict.localEditingBookingRevision,
+    4,
+  );
+  assert.equal(
+    store.getSnapshot().draftConflict.remoteEditingBookingRevision,
+    5,
+  );
+});
+
+test("normal-mode tab sends explicit null edit guard on mutations, submit, and clearCart", async () => {
+  const env = environment(1);
+  const guards = [];
+  const origSetDetails = env.api.set_cart_details;
+  const origClear = env.api.clear_cart;
+  const origAdd = env.api.add_cart_item;
+
+  env.api.set_cart_details = async (details, guard) => {
+    guards.push({ op: "set_cart_details", guard });
+    return origSetDetails(details);
+  };
+  env.api.clear_cart = async (guard) => {
+    guards.push({ op: "clear_cart", guard });
+    return origClear();
+  };
+  env.api.add_cart_item = async (id, selectedId, guard) => {
+    guards.push({ op: "add_cart_item", guard });
+    return origAdd(id, selectedId);
+  };
+
+  const store = env.create();
+  await store.refreshCart();
+  await store.addToCart(secondModel);
+  await store.setCartDetails({ reason: "Normal mode" });
+  await store.clearCart();
+  await store.clearCart(true);
+
+  assert.deepEqual(guards, [
+    {
+      op: "add_cart_item",
+      guard: { expectedEditingBookingId: null, expectedEditingRevision: null },
+    },
+    {
+      op: "set_cart_details",
+      guard: { expectedEditingBookingId: null, expectedEditingRevision: null },
+    },
+    {
+      op: "clear_cart",
+      guard: { expectedEditingBookingId: null, expectedEditingRevision: null },
+    },
+    {
+      op: "clear_cart",
+      guard: undefined,
+    },
+  ]);
+
+  // If Tab B switched server cart to edit mode, Tab A's submit rejects before checkout.
+  await store.refreshCart();
+  let createCalled = false;
+  env.api.set_cart_details = async (details, guard) => {
+    guards.push({ op: "submit_details", guard });
+    return {
+      ...env.snapshot(),
+      ...details,
+      editingBookingId: 77,
+      editingBookingRevision: 1,
+    };
+  };
+  env.api.create_booking_from_cart = async () => {
+    createCalled = true;
+    return { id: 99 };
+  };
+  await assert.rejects(
+    store.submitBookingFromCart({ reason: "Tab A submit" }, null),
+    (err) => err?.details?.[0]?.extensions?.code === "BOOKING_CHANGED",
+  );
+  assert.equal(createCalled, false);
+});
+
+test("cartRevision guards concurrent checkout and binds replace consent to the confirmed snapshot", async () => {
+  const env = environment(1);
+  let rev = 10;
+  let capturedDetailsGuard = null;
+  let capturedUpdateArgs = null;
+  let capturedCreateCartRev = null;
+  const prepCalls = [];
+  const repeatCalls = [];
+
+  env.api.prepare_booking_edit = async (bookingId, replaceCart, cartRev) => {
+    prepCalls.push({ bookingId, replaceCart, cartRev });
+    rev += 1;
+    return {
+      ...env.snapshot(),
+      revision: rev,
+      editingBookingId: bookingId,
+      editingBookingRevision: 1,
+      reason: `Booking #${bookingId}`,
+    };
+  };
+  env.api.add_booking_items_to_cart = async (
+    bookingId,
+    replaceCart,
+    cartRev,
+  ) => {
+    repeatCalls.push({ bookingId, replaceCart, cartRev });
+    rev += 1;
+    return {
+      ...env.snapshot(),
+      revision: rev,
+      editingBookingId: null,
+      editingBookingRevision: null,
+    };
+  };
+  env.api.set_cart_details = async (details, guard) => {
+    capturedDetailsGuard = guard;
+    rev += 1;
+    return {
+      ...env.snapshot(),
+      ...details,
+      revision: rev,
+      editingBookingId: 50,
+      editingBookingRevision: 1,
+    };
+  };
+  env.api.update_booking_from_cart = async (
+    bookingId,
+    expectedRevision,
+    expectedCartRevision,
+  ) => {
+    capturedUpdateArgs = { bookingId, expectedRevision, expectedCartRevision };
+    const err = new Error("Состав корзины изменился в другой вкладке");
+    err.details = [
+      { message: err.message, extensions: { code: "BOOKING_CHANGED" } },
+    ];
+    throw err;
+  };
+  env.api.create_booking_from_cart = async (expectedCartRevision) => {
+    capturedCreateCartRev = expectedCartRevision;
+    return { id: 999 };
+  };
+
+  const store = env.create();
+  await store.prepareBookingEdit(50);
+  assert.equal(store.getSnapshot().cartRevision, 11);
+
+  // Replace consent sends the currently visible cartRevision (11)
+  await store.prepareBookingEdit(50, true);
+  assert.deepEqual(prepCalls[1], {
+    bookingId: 50,
+    replaceCart: true,
+    cartRev: 11,
+  });
+  assert.equal(store.getSnapshot().cartRevision, 12);
+
+  // Submit sends expectedCartRevision=12 to set_cart_details, then incremented 13 to update_booking_from_cart;
+  // when checkout fails with BOOKING_CHANGED, local draft is preserved.
+  store.updateCartDraft({ reason: "My unsaved reason" });
+  await assert.rejects(
+    store.submitBookingFromCart({ reason: "My unsaved reason" }, 50),
+    (err) => err?.details?.[0]?.extensions?.code === "BOOKING_CHANGED",
+  );
+  assert.deepEqual(capturedDetailsGuard, {
+    expectedEditingBookingId: 50,
+    expectedEditingRevision: 1,
+    expectedCartRevision: 12,
+  });
+  assert.deepEqual(capturedUpdateArgs, {
+    bookingId: 50,
+    expectedRevision: 1,
+    expectedCartRevision: 13,
+  });
+  assert.equal(store.getSnapshot().cartDraft.reason, "My unsaved reason");
+  assert.equal(store.getSnapshot().editingBookingId, 50);
+
+  // Repeat consent also binds to current cartRevision (13) and create_booking_from_cart receives latest revision
+  await store.addBookingItemsToCart(50, true);
+  assert.deepEqual(repeatCalls[0], {
+    bookingId: 50,
+    replaceCart: true,
+    cartRev: 13,
+  });
+  assert.equal(store.getSnapshot().cartRevision, 14);
+  env.api.set_cart_details = async (details, guard) => {
+    capturedDetailsGuard = guard;
+    rev += 1;
+    return {
+      ...env.snapshot(),
+      ...details,
+      revision: rev,
+      editingBookingId: null,
+      editingBookingRevision: null,
+    };
+  };
+  await store.submitBookingFromCart({ reason: "New booking" }, null);
+  assert.equal(capturedDetailsGuard.expectedCartRevision, 14);
+  assert.equal(capturedCreateCartRev, 15);
+});
+
+test("repeated conflict 4 -> 5 -> 6 preserves initial rev-4 edits across refresh and reload", async () => {
+  const env = environment(1);
+  let serverRev = 4;
+  let serverReason = "Server rev 4";
+  let serverComment = "Comment rev 4";
+
+  env.api.prepare_booking_edit = async (bookingId) => ({
+    ...env.snapshot(),
+    revision: 1,
+    editingBookingId: bookingId,
+    editingBookingRevision: serverRev,
+    reason: serverReason,
+    comment: serverComment,
+  });
+  env.api.get_my_cart = async () => ({
+    ...env.snapshot(),
+    revision: serverRev,
+    editingBookingId: 77,
+    editingBookingRevision: serverRev,
+    reason: serverReason,
+    comment: serverComment,
+  });
+
+  const store = env.create();
+  await store.prepareBookingEdit(77);
+  store.updateCartDraft({ reason: "Initial rev-4 reason" });
+  store.flushDraft();
+
+  // Server moves to rev 5 -> creates draftConflict preserving rev-4 reason
+  serverRev = 5;
+  serverReason = "Server rev 5";
+  serverComment = "Comment rev 5";
+  await store.refreshCart();
+  assert.equal(
+    store.getSnapshot().draftConflict?.localDraft.reason,
+    "Initial rev-4 reason",
+  );
+
+  // Leave conflict unresolved and attempt to edit comment + flushDraft
+  store.updateCartDraft({ comment: "Should be blocked while conflict open" });
+  store.flushDraft();
+  assert.equal(store.getSnapshot().cartDraft.comment, "Comment rev 5");
+  assert.equal(
+    store.getSnapshot().draftConflict?.localDraft.reason,
+    "Initial rev-4 reason",
+  );
+
+  // Server moves to rev 6 -> refreshCart must STILL keep the initial rev-4 reason
+  serverRev = 6;
+  serverReason = "Server rev 6";
+  serverComment = "Comment rev 6";
+  await store.refreshCart();
+  assert.equal(store.getSnapshot().cartDraft.reason, "Server rev 6");
+  assert.equal(
+    store.getSnapshot().draftConflict?.localDraft.reason,
+    "Initial rev-4 reason",
+  );
+  assert.equal(
+    store.getSnapshot().draftConflict?.localEditingBookingRevision,
+    4,
+  );
+  assert.equal(
+    store.getSnapshot().draftConflict?.remoteEditingBookingRevision,
+    6,
+  );
+
+  // Reload from sessionStorage on rev 6 -> initial rev-4 reason STILL intact!
+  const reloadedApply = env.create();
+  await reloadedApply.refreshCart();
+  assert.equal(
+    reloadedApply.getSnapshot().draftConflict?.localDraft.reason,
+    "Initial rev-4 reason",
+  );
+  assert.equal(
+    reloadedApply.getSnapshot().draftConflict?.localEditingBookingRevision,
+    4,
+  );
+  assert.equal(
+    reloadedApply.getSnapshot().draftConflict?.remoteEditingBookingRevision,
+    6,
+  );
+
+  // Resolution 1: apply local rev-4 edits onto rev 6 and verify input unlocks
+  reloadedApply.resolveDraftConflictApplyLocal();
+  assert.equal(reloadedApply.getSnapshot().draftConflict, null);
+  assert.equal(
+    reloadedApply.getSnapshot().cartDraft.reason,
+    "Initial rev-4 reason",
+  );
+  reloadedApply.updateCartDraft({ comment: "Unlocked edit" });
+  assert.equal(reloadedApply.getSnapshot().cartDraft.comment, "Unlocked edit");
+
+  // Resolution 2: keep remote rev 6 on a fresh conflict and verify input unlocks
+  serverRev = 4;
+  serverReason = "Server rev 4";
+  const store2 = env.create();
+  await store2.prepareBookingEdit(77);
+  store2.updateCartDraft({ reason: "Rev-4 draft to discard" });
+  store2.flushDraft();
+  serverRev = 5;
+  serverReason = "Server rev 5";
+  await store2.refreshCart();
+  serverRev = 6;
+  serverReason = "Server rev 6";
+  await store2.refreshCart();
+  assert.equal(
+    store2.getSnapshot().draftConflict?.localDraft.reason,
+    "Rev-4 draft to discard",
+  );
+  store2.resolveDraftConflictKeepRemote();
+  assert.equal(store2.getSnapshot().draftConflict, null);
+  assert.equal(store2.getSnapshot().cartDraft.reason, "Server rev 6");
+  store2.updateCartDraft({ comment: "Unlocked after keep-remote" });
+  assert.equal(
+    store2.getSnapshot().cartDraft.comment,
+    "Unlocked after keep-remote",
+  );
+});

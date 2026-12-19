@@ -36,6 +36,7 @@ writeFileSync(
     files: [
       stylesDeclaration,
       path.join(root, "src/components/profile/SessionsPanel.tsx"),
+      path.join(root, "src/lib/dateFormat.ts"),
       path.join(root, "src/lib/sessionApi.ts"),
     ],
   }),
@@ -63,6 +64,14 @@ vm.runInNewContext(
   {
     module: messageModule,
     exports: messageModule.exports,
+  },
+);
+const dateFormatModule = { exports: {} };
+vm.runInNewContext(
+  readFileSync(path.join(compiled, "lib/dateFormat.js"), "utf8"),
+  {
+    module: dateFormatModule,
+    exports: dateFormatModule.exports,
   },
 );
 const jsx = (type, props, key) =>
@@ -142,6 +151,7 @@ function environment() {
       if (name === "@/components/ErrorMessage") return errorModule.exports;
       if (name === "@/components/profile/ProfileSection")
         return sectionModule.exports;
+      if (name === "@/lib/dateFormat") return dateFormatModule.exports;
       if (name === "@/lib/userFacingMessages") return messageModule.exports;
       if (name === "@/components/ui/button") return { Button: "button" };
       if (name === "@/components/ui/dialog")
@@ -329,6 +339,19 @@ test("focus reload ignores older success and error responses", async () => {
     assert.doesNotMatch(env.text(), /Stale error/);
     assert.equal(env.button("Завершить"), undefined);
   }
+});
+
+test("focus reload keeps loaded sessions visible while refreshing in background", async () => {
+  const env = environment();
+  env.lists[0].resolve([session("current", true)]);
+  await env.harness.settle();
+  assert.match(env.text(), /это устройство/);
+  env.focus();
+  assert.match(env.text(), /это устройство/);
+  assert.doesNotMatch(env.text(), /Загрузка/);
+  env.lists[1].resolve([session("current", true), session("other", false)]);
+  await env.harness.settle();
+  assert.match(env.text(), /2 активные сессии/);
 });
 
 test("unmount removes focus listener and prevents late logout-all navigation", async () => {

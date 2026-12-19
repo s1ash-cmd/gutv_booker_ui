@@ -17,27 +17,26 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BookingResponseDto } from "@/app/models/booking/booking";
-import type { UserResponseDto } from "@/app/models/user/user";
+import {
+  BookingActionDialogs,
+  type ReplaceRequest,
+} from "@/components/bookings/BookingActionDialogs";
 import { BookingEquipmentList } from "@/components/bookings/BookingEquipmentList";
 import { BookingHistory } from "@/components/bookings/BookingHistory";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
-import { useCart } from "@/contexts/CartContext";
+import { useAuth } from "@/contexts/AuthContext";
+import { useCartCore } from "@/contexts/CartContext";
 import { getAvatarUrl } from "@/lib/avatar";
-import { withFrom } from "@/lib/backLink";
+import { goBackOrFallback, withFrom } from "@/lib/backLink";
 import { bookingApi } from "@/lib/bookingApi";
-import { splitAdminComment } from "@/lib/bookingPresentation";
-import { userApi } from "@/lib/userApi";
+import {
+  splitAdminComment,
+  bookingStatusColors as statusColors,
+  bookingStatusNames as statusNames,
+} from "@/lib/bookingPresentation";
+import { formatStudioDateTime } from "@/lib/dateFormat";
 import {
   formatWarningMessages,
   getErrorMessage,
@@ -58,35 +57,21 @@ function isReplaceRequired(error: unknown) {
   );
 }
 
-type ReplaceRequest = { action: "edit" | "repeat"; message: string };
-
-const statusNames: Record<string, string> = {
-  Pending: "Ожидает",
-  Cancelled: "Отменено",
-  Approved: "Одобрено",
-  Completed: "Завершено",
-};
-
-const statusColors: Record<string, string> = {
-  Pending: "bg-booking-pending",
-  Cancelled: "bg-booking-cancelled",
-  Approved: "bg-booking-approved",
-  Completed: "bg-booking-completed",
-};
-
 export default function BookingDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const { user: currentUser } = useAuth();
   const {
     addBookingItemsToCart,
     prepareBookingEdit,
     refreshCart,
     editingBookingId,
+    editingBookingRevision,
     getTotalItems,
     getCartItems,
     isCartLoading,
     isCartUpdating,
-  } = useCart();
+  } = useCartCore();
   const bookingId = Number.parseInt(params.id as string, 10);
 
   const currentBookingId = useRef(bookingId);
@@ -94,7 +79,6 @@ export default function BookingDetailPage() {
   const latestBookingRequest = useRef(0);
 
   const [booking, setBooking] = useState<BookingResponseDto | null>(null);
-  const [currentUser, setCurrentUser] = useState<UserResponseDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -109,15 +93,6 @@ export default function BookingDetailPage() {
   const [replaceRequest, setReplaceRequest] = useState<ReplaceRequest | null>(
     null,
   );
-
-  const loadCurrentUser = useCallback(async () => {
-    try {
-      const user = await userApi.get_me();
-      setCurrentUser(user);
-    } catch (err: unknown) {
-      console.error("Ошибка загрузки текущего пользователя:", err);
-    }
-  }, []);
 
   const loadBooking = useCallback(async () => {
     const requestId = ++latestBookingRequest.current;
@@ -154,12 +129,11 @@ export default function BookingDetailPage() {
     setShowDeleteDialog(false);
     setReplaceRequest(null);
     setAdminComment("");
-    void loadCurrentUser();
     void loadBooking();
     return () => {
       latestBookingRequest.current++;
     };
-  }, [loadBooking, loadCurrentUser]);
+  }, [loadBooking]);
 
   async function handleApprove() {
     if (!booking || booking.id !== bookingId) return;
@@ -273,12 +247,13 @@ export default function BookingDetailPage() {
       setReplaceRequest(null);
       router.push("/cart");
     } catch (err: unknown) {
-      if (!replaceCart && isReplaceRequired(err)) {
+      if (isReplaceRequired(err)) {
+        // Refresh first so the user's fresh confirmation is bound to the latest cartRevision.
+        await refreshCart().catch(() => undefined);
         setReplaceRequest({
           action,
           message: getErrorMessage(err, "Корзина будет заменена"),
         });
-        void refreshCart().catch(() => undefined);
         return;
       }
       console.error("Ошибка подготовки корзины:", err);
@@ -310,8 +285,16 @@ export default function BookingDetailPage() {
 
   function handleEdit() {
     if (editingBookingId === bookingId) {
-      // This booking is already being edited: continue where the user left off.
-      router.push("/cart");
+      if (booking && editingBookingRevision === booking.revision) {
+        // Same booking and same revision: continue where the user left off.
+        router.push("/cart");
+        return;
+      }
+      setReplaceRequest({
+        action: "edit",
+        message:
+          "В корзине сохранён устаревший черновик этого бронирования. Загрузить актуальную версию? Несохранённые изменения в черновике будут заменены.",
+      });
       return;
     }
     if (editingBookingId !== null) {
@@ -331,17 +314,6 @@ export default function BookingDetailPage() {
     void runCartAction("edit", false);
   }
 
-  function formatDateTime(dateString: string) {
-    const date = new Date(dateString);
-    return date.toLocaleString("ru-RU", {
-      day: "2-digit",
-      month: "long",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  }
-
   function isAdmin() {
     return currentUser?.role === "Admin";
   }
@@ -349,6 +321,10 @@ export default function BookingDetailPage() {
   function isOwner() {
     return currentUser?.login === booking?.login;
   }
+
+  const backFallback = isAdmin()
+    ? "/dashboard/bookings"
+    : "/dashboard/bookings/my";
 
   const profileHref = isOwner()
     ? "/dashboard/profile"
@@ -368,9 +344,8 @@ export default function BookingDetailPage() {
   const canDeleteBooking = isAdmin();
   const canRepeatBooking = isOwner();
   const canEditBooking =
-    isAdmin() ||
-    (isOwner() &&
-      (booking?.status === "Pending" || booking?.status === "Approved"));
+    (isAdmin() || isOwner()) &&
+    (booking?.status === "Pending" || booking?.status === "Approved");
   const hasActions =
     canReviewBooking ||
     canCompleteBooking ||
@@ -382,7 +357,7 @@ export default function BookingDetailPage() {
   if (loading) {
     return (
       <div className="w-full max-w-full overflow-x-hidden min-h-screen bg-background">
-        <main className="px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+        <div className="px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
           <div className="max-w-4xl mx-auto w-full">
             <div className="text-center py-12">
               <div className="inline-flex items-center gap-2 text-muted-foreground">
@@ -391,7 +366,7 @@ export default function BookingDetailPage() {
               </div>
             </div>
           </div>
-        </main>
+        </div>
       </div>
     );
   }
@@ -399,11 +374,11 @@ export default function BookingDetailPage() {
   if (error || !booking) {
     return (
       <div className="w-full max-w-full overflow-x-hidden min-h-screen bg-background">
-        <main className="px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+        <div className="px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
           <div className="max-w-4xl mx-auto w-full">
             <Button
               variant="ghost"
-              onClick={() => router.back()}
+              onClick={() => goBackOrFallback(router, backFallback)}
               className="mb-6"
             >
               <ChevronLeft className="w-4 h-4 mr-2" />
@@ -417,28 +392,29 @@ export default function BookingDetailPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => router.push("/dashboard/bookings/my")}
+              onClick={() => router.push(backFallback)}
               className="mt-3"
             >
               Вернуться к списку
             </Button>
           </div>
-        </main>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="w-full max-w-full overflow-x-hidden min-h-screen bg-background">
-      <main className="px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+      <div className="px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
         <div className="max-w-4xl mx-auto w-full space-y-6">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-4 overflow-hidden flex-1">
               <Button
                 variant="ghost"
-                onClick={() => router.back()}
+                onClick={() => goBackOrFallback(router, backFallback)}
                 size="icon"
                 className="shrink-0"
+                aria-label="Назад"
               >
                 <ChevronLeft className="w-4 h-4" />
               </Button>
@@ -530,13 +506,13 @@ export default function BookingDetailPage() {
                 <div className="overflow-hidden">
                   <p className="text-xs text-muted-foreground mb-1">Создано</p>
                   <p className="text-sm truncate">
-                    {formatDateTime(booking.creationTime)}
+                    {formatStudioDateTime(booking.creationTime)}
                   </p>
                 </div>
                 <div className="overflow-hidden">
                   <p className="text-xs text-muted-foreground mb-1">Начало</p>
                   <p className="text-sm font-medium truncate">
-                    {formatDateTime(booking.startTime)}
+                    {formatStudioDateTime(booking.startTime)}
                   </p>
                 </div>
                 <div className="overflow-hidden">
@@ -544,7 +520,7 @@ export default function BookingDetailPage() {
                     Окончание
                   </p>
                   <p className="text-sm font-medium truncate">
-                    {formatDateTime(booking.endTime)}
+                    {formatStudioDateTime(booking.endTime)}
                   </p>
                 </div>
               </div>
@@ -637,7 +613,10 @@ export default function BookingDetailPage() {
                 {canReviewBooking && (
                   <>
                     <Button
-                      onClick={() => setShowApproveDialog(true)}
+                      onClick={() => {
+                        setAdminComment("");
+                        setShowApproveDialog(true);
+                      }}
                       disabled={actionLoading}
                       className="w-full"
                     >
@@ -646,7 +625,10 @@ export default function BookingDetailPage() {
                     </Button>
                     <Button
                       variant="destructive"
-                      onClick={() => setShowRejectDialog(true)}
+                      onClick={() => {
+                        setAdminComment("");
+                        setShowRejectDialog(true);
+                      }}
                       disabled={actionLoading}
                       className="w-full"
                     >
@@ -671,7 +653,10 @@ export default function BookingDetailPage() {
                 {canCancelBooking && (
                   <Button
                     variant="outline"
-                    onClick={() => setShowCancelDialog(true)}
+                    onClick={() => {
+                      setAdminComment("");
+                      setShowCancelDialog(true);
+                    }}
                     disabled={actionLoading}
                     className="w-full sm:col-span-2"
                   >
@@ -695,235 +680,33 @@ export default function BookingDetailPage() {
             </div>
           )}
 
-          <Dialog
-            open={replaceRequest !== null}
-            onOpenChange={(open) => {
-              if (!open && !actionLoading) setReplaceRequest(null);
-            }}
-          >
-            <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
-              <DialogHeader>
-                <DialogTitle>
-                  {replaceRequest?.action === "edit"
-                    ? "Заменить корзину?"
-                    : "Прервать изменение бронирования?"}
-                </DialogTitle>
-                <DialogDescription>{replaceRequest?.message}</DialogDescription>
-              </DialogHeader>
-              <DialogFooter className="flex-col sm:flex-row gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => setReplaceRequest(null)}
-                  disabled={actionLoading}
-                  className="w-full sm:w-auto"
-                >
-                  Оставить корзину
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={() => {
-                    if (replaceRequest)
-                      void runCartAction(replaceRequest.action, true);
-                  }}
-                  disabled={actionLoading || isCartUpdating}
-                  className="w-full sm:w-auto"
-                >
-                  {actionLoading
-                    ? "Обработка..."
-                    : replaceRequest?.action === "edit"
-                      ? "Заменить и изменить"
-                      : "Повторить бронирование"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          <Dialog open={showApproveDialog} onOpenChange={setShowApproveDialog}>
-            <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
-              <DialogHeader>
-                <DialogTitle>Одобрить бронирование</DialogTitle>
-                <DialogDescription>
-                  Добавьте комментарий для пользователя (необязательно)
-                </DialogDescription>
-              </DialogHeader>
-              <Textarea
-                placeholder="Комментарий администратора..."
-                value={adminComment}
-                onChange={(e) => setAdminComment(e.target.value)}
-                rows={4}
-                className="resize-none"
-              />
-              <DialogFooter className="flex-col sm:flex-row gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setShowApproveDialog(false);
-                    setAdminComment("");
-                  }}
-                  disabled={actionLoading}
-                  className="w-full sm:w-auto"
-                >
-                  Отмена
-                </Button>
-                <Button
-                  onClick={handleApprove}
-                  disabled={actionLoading}
-                  className="w-full sm:w-auto"
-                >
-                  {actionLoading ? "Обработка..." : "Одобрить"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
-            <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
-              <DialogHeader>
-                <DialogTitle>Отклонить бронирование</DialogTitle>
-                <DialogDescription>
-                  Укажите причину отклонения
-                </DialogDescription>
-              </DialogHeader>
-              <Textarea
-                placeholder="Причина отклонения..."
-                value={adminComment}
-                onChange={(e) => setAdminComment(e.target.value)}
-                rows={4}
-                required
-                className="resize-none"
-              />
-              <DialogFooter className="flex-col sm:flex-row gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setShowRejectDialog(false);
-                    setAdminComment("");
-                  }}
-                  disabled={actionLoading}
-                  className="w-full sm:w-auto"
-                >
-                  Отмена
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={handleReject}
-                  disabled={actionLoading || !adminComment.trim()}
-                  className="w-full sm:w-auto"
-                >
-                  {actionLoading ? "Обработка..." : "Отклонить"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          <Dialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
-            <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
-              <DialogHeader>
-                <DialogTitle>Отменить бронирование</DialogTitle>
-                <DialogDescription>
-                  Вы уверены, что хотите отменить это бронирование?
-                </DialogDescription>
-              </DialogHeader>
-              <Textarea
-                placeholder="Причина отмены (необязательно)..."
-                value={adminComment}
-                onChange={(e) => setAdminComment(e.target.value)}
-                rows={4}
-                className="resize-none"
-              />
-              <DialogFooter className="flex-col sm:flex-row gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setShowCancelDialog(false);
-                    setAdminComment("");
-                  }}
-                  disabled={actionLoading}
-                  className="w-full sm:w-auto"
-                >
-                  Назад
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={handleCancel}
-                  disabled={actionLoading}
-                  className="w-full sm:w-auto"
-                >
-                  {actionLoading ? "Обработка..." : "Отменить бронирование"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          <Dialog
-            open={showDeleteDialog}
-            onOpenChange={(open) => {
-              if (!actionLoading) setShowDeleteDialog(open);
-            }}
-          >
-            <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
-              <DialogHeader>
-                <DialogTitle>Удалить бронирование?</DialogTitle>
-                <DialogDescription>
-                  Бронирование #{booking.id} будет удалено навсегда: оно
-                  пропадёт из списков, календаря и истории оборудования. Это
-                  действие нельзя отменить.
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter className="flex-col sm:flex-row gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => setShowDeleteDialog(false)}
-                  disabled={actionLoading}
-                  className="w-full sm:w-auto"
-                >
-                  Назад
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={handleDelete}
-                  disabled={actionLoading}
-                  className="w-full sm:w-auto"
-                >
-                  {actionLoading ? "Удаление..." : "Удалить навсегда"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-          <Dialog
-            open={showCompleteDialog}
-            onOpenChange={setShowCompleteDialog}
-          >
-            <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
-              <DialogHeader>
-                <DialogTitle>Завершить бронирование</DialogTitle>
-                <DialogDescription>
-                  Вы уверены, что хотите завершить это бронирование? Убедитесь,
-                  что всё оборудование было возвращено.
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter className="flex-col sm:flex-row gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => setShowCompleteDialog(false)}
-                  disabled={actionLoading}
-                  className="w-full sm:w-auto"
-                >
-                  Отмена
-                </Button>
-                <Button
-                  onClick={handleComplete}
-                  disabled={actionLoading}
-                  className="w-full sm:w-auto"
-                >
-                  {actionLoading ? "Обработка..." : "Завершить"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+          <BookingActionDialogs
+            bookingId={booking.id}
+            actionLoading={actionLoading}
+            isCartUpdating={isCartUpdating}
+            replaceRequest={replaceRequest}
+            setReplaceRequest={setReplaceRequest}
+            onConfirmReplace={(action) => void runCartAction(action, true)}
+            showApproveDialog={showApproveDialog}
+            setShowApproveDialog={setShowApproveDialog}
+            onApprove={() => void handleApprove()}
+            showRejectDialog={showRejectDialog}
+            setShowRejectDialog={setShowRejectDialog}
+            onReject={() => void handleReject()}
+            showCancelDialog={showCancelDialog}
+            setShowCancelDialog={setShowCancelDialog}
+            onCancel={() => void handleCancel()}
+            showDeleteDialog={showDeleteDialog}
+            setShowDeleteDialog={setShowDeleteDialog}
+            onDelete={() => void handleDelete()}
+            showCompleteDialog={showCompleteDialog}
+            setShowCompleteDialog={setShowCompleteDialog}
+            onComplete={() => void handleComplete()}
+            adminComment={adminComment}
+            setAdminComment={setAdminComment}
+          />
         </div>
-      </main>
+      </div>
     </div>
   );
 }

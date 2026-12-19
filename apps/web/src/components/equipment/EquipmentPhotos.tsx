@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, ImagePlus, Trash2 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import type { EqPhotoDto } from "@/app/models/equipment/equipment";
 import { ErrorMessage } from "@/components/ErrorMessage";
@@ -16,7 +17,12 @@ import {
 import { getApiResourceUrl } from "@/lib/api";
 import { equipmentApi } from "@/lib/equipmentApi";
 import { cn } from "@/lib/utils";
-import { EquipmentPhotoPicker } from "./EquipmentPhotoPicker";
+
+const EquipmentPhotoPicker = dynamic(
+  () =>
+    import("./EquipmentPhotoPicker").then((mod) => mod.EquipmentPhotoPicker),
+  { ssr: false },
+);
 
 export function EquipmentPhotos({
   modelId,
@@ -179,7 +185,7 @@ export function EquipmentPhotos({
         </div>
       )}
       {error && <ErrorMessage message={error} />}
-      {isAdmin && (
+      {isAdmin && pickerOpen && (
         <EquipmentPhotoPicker
           open={pickerOpen}
           onOpenChange={setPickerOpen}

@@ -47,6 +47,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { bookingApi } from "@/lib/bookingApi";
+import { studioDayBoundsMs } from "@/lib/dateFormat";
 import { equipmentApi } from "@/lib/equipmentApi";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
@@ -93,10 +94,15 @@ export function CalendarPrototype({
   const [inventoryReady, setInventoryReady] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
+  const [weekLoading, setWeekLoading] = useState(false);
+  const [bookingsReloadKey, setBookingsReloadKey] = useState(0);
+  const [inventoryReloadKey, setInventoryReloadKey] = useState(0);
   const start = weekStart(day);
   const days = Array.from({ length: 7 }, (_, index) => addDays(start, index));
-  const startIso = start.toISOString();
-  const endIso = addDays(start, 7).toISOString();
+  const startIso = new Date(studioDayBoundsMs(start).startMs).toISOString();
+  const endIso = new Date(
+    studioDayBoundsMs(addDays(start, 6)).endMs,
+  ).toISOString();
   const last = days[6];
   const interval =
     start.getMonth() === last.getMonth()
@@ -110,8 +116,10 @@ export function CalendarPrototype({
 
   useEffect(() => {
     if (!isAuth) return;
+    void bookingsReloadKey;
     let active = true;
     setBookingError(null);
+    setWeekLoading(true);
     bookingApi
       .get_calendar(startIso, endIso)
       .then((result) => {
@@ -124,15 +132,20 @@ export function CalendarPrototype({
           setBookingError(
             getErrorMessage(error, "Не удалось загрузить календарь"),
           );
+      })
+      .finally(() => {
+        if (active) setWeekLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [isAuth, startIso, endIso]);
+  }, [isAuth, startIso, endIso, bookingsReloadKey]);
 
   useEffect(() => {
     if (!isAuth || !showEquipment) return;
+    void inventoryReloadKey;
     let active = true;
+    setInventoryError(null);
     equipmentApi
       .get_all_items()
       .then((items) => {
@@ -156,7 +169,7 @@ export function CalendarPrototype({
     return () => {
       active = false;
     };
-  }, [isAuth, showEquipment]);
+  }, [isAuth, showEquipment, inventoryReloadKey]);
 
   const normalized = query.trim().toLocaleLowerCase("ru");
   const matches = (value: string) =>
@@ -220,7 +233,10 @@ export function CalendarPrototype({
   );
   const agenda = filtered.filter((booking) => overlapsDay(booking, day));
   const error = bookingError ?? (showEquipment ? inventoryError : null);
-  const loading = loadedWeek !== startIso || (showEquipment && !inventoryReady);
+  const loading =
+    weekLoading ||
+    (loadedWeek === null && !bookingError) ||
+    (showEquipment && !inventoryReady && !inventoryError);
   const keepTimeline = timeline && loadedWeek !== null && inventoryReady;
   const timelineDays =
     keepTimeline && loadedWeek !== startIso
@@ -368,9 +384,23 @@ export function CalendarPrototype({
           )}
         </div>
 
-        {error && keepTimeline && <ErrorMessage message={error} />}
+        {error && keepTimeline && (
+          <ErrorMessage
+            message={error}
+            onRetry={() => {
+              if (bookingError) setBookingsReloadKey((v) => v + 1);
+              if (inventoryError) setInventoryReloadKey((v) => v + 1);
+            }}
+          />
+        )}
         {error && !keepTimeline ? (
-          <ErrorMessage message={error} />
+          <ErrorMessage
+            message={error}
+            onRetry={() => {
+              if (bookingError) setBookingsReloadKey((v) => v + 1);
+              if (inventoryError) setInventoryReloadKey((v) => v + 1);
+            }}
+          />
         ) : loading && !keepTimeline ? (
           <output className="block py-12 text-center text-muted-foreground">
             Загружаем...

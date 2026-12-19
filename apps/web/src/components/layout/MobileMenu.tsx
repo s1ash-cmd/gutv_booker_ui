@@ -1,13 +1,11 @@
 "use client";
 
 import { LogOut, Menu, SquareTerminal } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
-import LogoDark from "@/assets/favicon-dark.svg";
-import LogoLight from "@/assets/favicon-light.svg";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import {
   ADMIN_NAV_ITEMS,
   getActiveHref,
@@ -87,20 +85,7 @@ export function MobileMenu() {
             <div className="relative">
               <div className="absolute -inset-1 bg-gradient-to-r from-primary/20 via-purple-500/20 to-primary/20 rounded-lg blur opacity-25"></div>
               <div className="relative flex items-center gap-3 rounded-lg border border-border/50 bg-muted/70 px-4 py-3 backdrop-blur dark:bg-card/50">
-                <div className="relative w-10 h-10 shrink-0">
-                  <Image
-                    src={LogoDark}
-                    alt="Logo"
-                    fill
-                    className="dark:hidden object-contain"
-                  />
-                  <Image
-                    src={LogoLight}
-                    alt="Logo"
-                    fill
-                    className="hidden dark:block object-contain"
-                  />
-                </div>
+                <BrandLogo className="h-10 w-10" />
                 <div>
                   <h2 className="text-base font-bold bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent">
                     Меню

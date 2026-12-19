@@ -4,6 +4,7 @@ import type {
   EqItemResponseDto,
   EqModelResponseDto,
 } from "@/app/models/equipment/equipment";
+import { studioDateAndTimeToUtcIso } from "@/lib/dateFormat";
 import { equipmentApi } from "@/lib/equipmentApi";
 
 export function useEquipmentDetails(modelId: string) {
@@ -27,14 +28,12 @@ export function useEquipmentDetails(modelId: string) {
         if (!Number.isInteger(id) || id <= 0) {
           throw new Error("Некорректный идентификатор оборудования");
         }
-        const [modelData, modelsData, itemsData] = await Promise.all([
+        const [modelData, itemsData] = await Promise.all([
           equipmentApi.get_model_by_id(id),
-          equipmentApi.get_all_models(),
           equipmentApi.get_items_by_model(id),
         ]);
         if (!active) return;
         setModel(modelData);
-        setAllModels(modelsData);
         setItems(itemsData);
       } catch (error) {
         if (!active) return;
@@ -48,7 +47,19 @@ export function useEquipmentDetails(modelId: string) {
       }
     }
 
+    async function loadRecommendations() {
+      const id = Number(modelId);
+      if (!Number.isInteger(id) || id <= 0) return;
+      try {
+        const summaries = await equipmentApi.get_model_summaries();
+        if (active) setAllModels(summaries);
+      } catch {
+        // Recommendations are secondary and must never break the main equipment page.
+      }
+    }
+
     void loadData();
+    void loadRecommendations();
     return () => {
       active = false;
     };
@@ -109,17 +120,13 @@ export function useEquipmentAvailability(modelId: string) {
       return;
     }
 
-    const start = new Date(date.from);
-    const end = new Date(date.to);
-    const [startHours, startMinutes] = startTime.split(":").map(Number);
-    const [endHours, endMinutes] = endTime.split(":").map(Number);
-    start.setHours(startHours, startMinutes, 0, 0);
-    end.setHours(endHours, endMinutes, 0, 0);
-    if (
-      !Number.isFinite(start.getTime()) ||
-      !Number.isFinite(end.getTime()) ||
-      start >= end
-    ) {
+    const startIso = studioDateAndTimeToUtcIso(date.from, startTime);
+    const endIso = studioDateAndTimeToUtcIso(date.to, endTime);
+    if (!startIso || !endIso) {
+      setRangeError("Укажите корректное время начала и окончания");
+      return;
+    }
+    if (Date.parse(startIso) >= Date.parse(endIso)) {
       setRangeError("Дата начала должна быть раньше даты окончания");
       return;
     }
@@ -129,8 +136,8 @@ export function useEquipmentAvailability(modelId: string) {
       setRangeError(null);
       const available = await equipmentApi.get_available_items_by_model(
         Number(modelId),
-        start.toISOString(),
-        end.toISOString(),
+        startIso,
+        endIso,
       );
       if (requestVersion.current !== version) return;
       setRangeAvailableItems(available);

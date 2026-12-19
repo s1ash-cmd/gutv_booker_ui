@@ -19,25 +19,24 @@ type GraphqlEquipmentModelWithItems = GraphqlEquipmentModel & {
   items: GraphqlEquipmentItem[];
 };
 
-function escapeGraphqlString(value: string) {
-  return JSON.stringify(value);
-}
-
-function buildEquipmentInputLiteral(data: CreateEqModelRequestDto) {
-  const categoryLiteral = graphqlNamedEnumLiteral(
+function buildEquipmentInputVariables(data: CreateEqModelRequestDto) {
+  const category = graphqlNamedEnumLiteral(
     EquipmentCategory[data.category],
     "Other",
   );
   const attributesJson = JSON.stringify(data.attributes ?? {});
   const description = data.description?.trim() ?? "";
 
-  return `{
-    name: ${escapeGraphqlString(data.name)}
-    description: ${escapeGraphqlString(description)}
-    category: ${categoryLiteral}
-    osnova: ${data.osnova ? "true" : "false"}
-    attributesJson: ${escapeGraphqlString(attributesJson)}
-  }`;
+  return {
+    name: data.name,
+    description,
+    category,
+    osnova: Boolean(data.osnova),
+    attributesJson,
+    ...(data.initialItemCount !== undefined
+      ? { initialItemCount: data.initialItemCount }
+      : {}),
+  };
 }
 
 export const equipmentApi = {
@@ -101,17 +100,17 @@ export const equipmentApi = {
   },
 
   create_model: async (data: CreateEqModelRequestDto) => {
-    const inputLiteral = buildEquipmentInputLiteral(data);
     const response = await authenticatedGraphqlRequest<{
       createEquipmentModel: GraphqlEquipmentModel;
     }>(
       `
-        mutation CreateEquipmentModel {
-          createEquipmentModel(input: ${inputLiteral}) {
+        mutation CreateEquipmentModel($input: CreateEqModelInput!) {
+          createEquipmentModel(input: $input) {
             ${modelFields}
           }
         }
       `,
+      { input: buildEquipmentInputVariables(data) },
     );
 
     return mapModel(response.createEquipmentModel);
@@ -137,6 +136,22 @@ export const equipmentApi = {
       ...mapModel(model),
       items: model.items.map(mapItem),
     })) as EqModelWithItemsDto[];
+  },
+
+  get_model_summaries: async () => {
+    const response = await graphqlRequest<{
+      equipmentModelSummaries: GraphqlEquipmentModel[];
+    }>(
+      `
+        query EquipmentModelSummaries {
+          equipmentModelSummaries {
+            ${modelFields}
+          }
+        }
+      `,
+    );
+
+    return response.equipmentModelSummaries.map(mapModel);
   },
 
   get_all_models: async () => {
@@ -266,19 +281,19 @@ export const equipmentApi = {
   },
 
   update_model: async (id: number, data: CreateEqModelRequestDto) => {
-    const inputLiteral = buildEquipmentInputLiteral(data);
     await authenticatedGraphqlRequest<{
       updateEquipmentModel: GraphqlEquipmentModel;
     }>(
       `
-        mutation UpdateEquipmentModel($id: Int!) {
-          updateEquipmentModel(id: $id, input: ${inputLiteral}) {
+        mutation UpdateEquipmentModel($id: Int!, $input: CreateEqModelInput!) {
+          updateEquipmentModel(id: $id, input: $input) {
             id
           }
         }
       `,
       {
         id,
+        input: buildEquipmentInputVariables(data),
       },
     );
 

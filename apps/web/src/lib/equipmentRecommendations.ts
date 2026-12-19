@@ -68,6 +68,7 @@ function getCompatibilityTokens(model: EqModelResponseDto) {
 
 function scoreRecommendation(
   source: EqModelResponseDto,
+  sourceTokens: Set<string>,
   candidate: EqModelResponseDto,
 ) {
   const categories = complementaryCategories[source.category] ?? [];
@@ -77,7 +78,6 @@ function scoreRecommendation(
     return 0;
   }
 
-  const sourceTokens = new Set(getCompatibilityTokens(source));
   const candidateTokens = getCompatibilityTokens(candidate);
   const tokenMatches = candidateTokens.filter((token) =>
     sourceTokens.has(token),
@@ -91,10 +91,11 @@ export function getEquipmentRecommendations(
   models: EqModelResponseDto[],
   limit = 3,
 ) {
+  const sourceTokens = new Set(getCompatibilityTokens(source));
   return models
     .map((model) => ({
       model,
-      score: scoreRecommendation(source, model),
+      score: scoreRecommendation(source, sourceTokens, model),
     }))
     .filter((item) => item.score > 0)
     .sort(

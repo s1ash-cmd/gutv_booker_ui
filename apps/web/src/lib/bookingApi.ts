@@ -17,6 +17,7 @@ export type BookingPageOptions = {
   search: string;
   status: string;
   oldestFirst: boolean;
+  excludePending?: boolean;
 };
 
 export type BookingPage = {
@@ -60,23 +61,37 @@ async function getBookingsPage(
   options: BookingPageOptions,
 ): Promise<BookingPage> {
   const field = scope === "all" ? "allBookingsPage" : "myBookingsPage";
-  const response = await authenticatedGraphqlRequest<{
-    bookingsPage: Omit<BookingPage, "items"> & { items: GraphqlBooking[] };
-  }>(
-    `query BookingsPage($page: Int!, $search: String, $status: BookingStatus, $oldestFirst: Boolean!) {
+  const includeExcludePending =
+    scope === "all" && options.excludePending === true;
+  const query = includeExcludePending
+    ? `query BookingsPage($page: Int!, $search: String, $status: BookingStatus, $oldestFirst: Boolean!, $excludePending: Boolean!) {
+      bookingsPage: ${field}(page: $page, search: $search, status: $status, oldestFirst: $oldestFirst, excludePending: $excludePending) {
+        items { ${bookingFields} }
+        totalCount
+        page
+        pageSize
+      }
+    }`
+    : `query BookingsPage($page: Int!, $search: String, $status: BookingStatus, $oldestFirst: Boolean!) {
       bookingsPage: ${field}(page: $page, search: $search, status: $status, oldestFirst: $oldestFirst) {
         items { ${bookingFields} }
         totalCount
         page
         pageSize
       }
-    }`,
-    {
-      ...options,
-      search: options.search.trim() || null,
-      status: options.status === "all" ? null : options.status,
-    },
-  );
+    }`;
+  const variables: Record<string, unknown> = {
+    page: options.page,
+    search: options.search.trim() || null,
+    status: options.status === "all" ? null : options.status,
+    oldestFirst: options.oldestFirst,
+  };
+  if (includeExcludePending) {
+    variables.excludePending = true;
+  }
+  const response = await authenticatedGraphqlRequest<{
+    bookingsPage: Omit<BookingPage, "items"> & { items: GraphqlBooking[] };
+  }>(query, variables);
   return {
     ...response.bookingsPage,
     items: response.bookingsPage.items.map(mapBooking),

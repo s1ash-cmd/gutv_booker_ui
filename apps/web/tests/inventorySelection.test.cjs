@@ -33,6 +33,7 @@ writeFileSync(
       path.join(root, "src/components/equipment/InventorySelection.tsx"),
       path.join(root, "src/components/equipment/InventoryPickerDialog.tsx"),
       path.join(root, "src/hooks/use-equipment-booking.ts"),
+      path.join(root, "src/lib/dateFormat.ts"),
     ],
   }),
 );
@@ -43,6 +44,16 @@ execFileSync(path.join(root, "node_modules/.bin/tsc"), ["-p", config], {
 const source = readFileSync(
   path.join(compiled, "components/equipment/InventorySelection.js"),
   "utf8",
+);
+const dateFormatModule = { exports: {} };
+vm.runInNewContext(
+  readFileSync(path.join(compiled, "lib/dateFormat.js"), "utf8"),
+  {
+    module: dateFormatModule,
+    exports: dateFormatModule.exports,
+    Date,
+    Intl,
+  },
 );
 const clone = (value) => JSON.parse(JSON.stringify(value));
 function nodes(node) {
@@ -90,6 +101,7 @@ function environment(overrides = {}) {
         return { ChevronDown: "icon", Search: "icon", RefreshCw: "icon" };
       if (name === "@/lib/utils")
         return { cn: (...values) => values.filter(Boolean).join(" ") };
+      if (name === "@/lib/dateFormat") return dateFormatModule.exports;
       if (name === "react") return harness.react;
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
       if (name === "@/components/ui/popover")
@@ -635,6 +647,7 @@ function bookingEnvironment({
           };
         if (name === "@/lib/roles")
           return { canBookEquipment: (role) => role === "User" };
+        if (name === "@/lib/dateFormat") return dateFormatModule.exports;
         if (name === "@/lib/userFacingMessages")
           return { getErrorMessage: (error) => error.message };
         if (name === "@/lib/equipmentApi")

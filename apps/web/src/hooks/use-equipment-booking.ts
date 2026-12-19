@@ -5,6 +5,7 @@ import type { EqModelResponseDto } from "@/app/models/equipment/equipment";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
 import { cartApi } from "@/lib/cartApi";
+import { studioDatetimeLocalToUtcIso } from "@/lib/dateFormat";
 import { equipmentApi } from "@/lib/equipmentApi";
 import { canBookEquipment } from "@/lib/roles";
 import { getErrorMessage } from "@/lib/userFacingMessages";
@@ -88,16 +89,16 @@ export function useEquipmentBooking() {
         toast.success("Удалено из брони");
         return;
       }
-      const from = new Date(cartDraft.startTime);
-      const to = new Date(cartDraft.endTime);
+      const startIso = studioDatetimeLocalToUtcIso(cartDraft.startTime);
+      const endIso = studioDatetimeLocalToUtcIso(cartDraft.endTime);
       const hasPeriod =
-        Number.isFinite(from.getTime()) &&
-        Number.isFinite(to.getTime()) &&
-        from < to;
+        startIso !== null &&
+        endIso !== null &&
+        Date.parse(startIso) < Date.parse(endIso);
       const options = await cartApi.get_equipment_options(
         model.id,
-        hasPeriod ? from.toISOString() : null,
-        hasPeriod ? to.toISOString() : null,
+        hasPeriod ? startIso : null,
+        hasPeriod ? endIso : null,
       );
       if (session.current !== actor) return;
       setCounts((previous) => ({ ...previous, [model.id]: options.length }));

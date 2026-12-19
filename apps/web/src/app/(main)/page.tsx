@@ -4,13 +4,10 @@ import { Filter, Search, ShoppingCart, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkBreaks from "remark-breaks";
-import remarkGfm from "remark-gfm";
 import {
   type EqModelResponseDto,
   EquipmentAccess,
-  EquipmentCategory,
+  type EquipmentCategory,
 } from "@/app/models/equipment/equipment";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { InventoryPickerDialog } from "@/components/equipment/InventoryPickerDialog";
@@ -24,56 +21,27 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuth } from "@/contexts/AuthContext";
-import { useCart } from "@/contexts/CartContext";
+import { useCartCore } from "@/contexts/CartContext";
 import { useEquipmentBooking } from "@/hooks/use-equipment-booking";
 import { equipmentApi } from "@/lib/equipmentApi";
+import {
+  equipmentAccessNames as accessNames,
+  equipmentCategoryNames as categoryNames,
+} from "@/lib/equipmentPresentation";
 import { canBookEquipment } from "@/lib/roles";
 
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
 
-const categoryNames: Record<EquipmentCategory, string> = {
-  [EquipmentCategory.Camera]: "Камера",
-  [EquipmentCategory.Lens]: "Объектив",
-  [EquipmentCategory.Card]: "Карта памяти",
-  [EquipmentCategory.Battery]: "Аккумулятор",
-  [EquipmentCategory.Charger]: "Зарядное устройство",
-  [EquipmentCategory.Sound]: "Звук",
-  [EquipmentCategory.Stand]: "Штативы и стойки",
-  [EquipmentCategory.Light]: "Свет",
-  [EquipmentCategory.Filters]: "Фильтры и переходники",
-  [EquipmentCategory.Other]: "Прочее",
-};
-
-const accessNames: Record<EquipmentAccess, string> = {
-  [EquipmentAccess.User]: "Все пользователи",
-  [EquipmentAccess.Osnova]: "Основа",
-  [EquipmentAccess.Ronin]: "Требуется разрешение",
-};
-
-const markdownPreviewComponents: Components = {
-  a: ({ children }) => <span>{children}</span>,
-  blockquote: ({ children }) => <span className="block">{children}</span>,
-  br: () => <br />,
-  h1: ({ children }) => <strong className="block">{children}</strong>,
-  h2: ({ children }) => <strong className="block">{children}</strong>,
-  h3: ({ children }) => <strong className="block">{children}</strong>,
-  h4: ({ children }) => <strong className="block">{children}</strong>,
-  h5: ({ children }) => <strong className="block">{children}</strong>,
-  h6: ({ children }) => <strong className="block">{children}</strong>,
-  img: ({ alt }) => <span className="block">{alt ?? ""}</span>,
-  li: ({ children }) => <span className="block">{children}</span>,
-  ol: ({ children }) => <span className="block">{children}</span>,
-  p: ({ children }) => <span className="block">{children}</span>,
-  pre: ({ children }) => <span className="block">{children}</span>,
-  table: ({ children }) => <span className="block">{children}</span>,
-  tbody: ({ children }) => <span className="block">{children}</span>,
-  td: ({ children }) => <span>{children} </span>,
-  th: ({ children }) => <span>{children} </span>,
-  thead: ({ children }) => <span className="block">{children}</span>,
-  tr: ({ children }) => <span className="block">{children}</span>,
-  ul: ({ children }) => <span className="block">{children}</span>,
-};
+function stripMarkdownPreview(text: string): string {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[`*_~>#]/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\n{2,}/g, "\n")
+    .trim();
+}
 
 function isNotFoundError(error: unknown): boolean {
   const message = error instanceof Error ? error.message.toLowerCase() : "";
@@ -112,24 +80,15 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [sortOrder, setSortOrder] = useState<"nameAsc" | "nameDesc">("nameAsc");
-  const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const didInitAvailabilityFilterRef = useRef(false);
+  const [onlyAvailableOverride, setOnlyAvailableOverride] = useState<
+    boolean | null
+  >(null);
   const requestIdRef = useRef(0);
   const { user, isAuth, isLoading: isAuthLoading } = useAuth();
-  const { cart, getTotalItems } = useCart();
+  const { cart, getTotalItems } = useCartCore();
   const canUseBooking = canBookEquipment(user?.role);
-
-  useEffect(() => {
-    if (isAuthLoading || didInitAvailabilityFilterRef.current) {
-      return;
-    }
-
-    if (isAuth && canUseBooking) {
-      setOnlyAvailable(true);
-    }
-
-    didInitAvailabilityFilterRef.current = true;
-  }, [isAuthLoading, isAuth, canUseBooking]);
+  const onlyAvailable =
+    isAuth && canUseBooking ? (onlyAvailableOverride ?? true) : false;
 
   const loadModels = useCallback(
     async (query: string, requestId: number) => {
@@ -138,34 +97,50 @@ export default function HomePage() {
         setError(null);
         let data: EqModelResponseDto[] = [];
 
-        try {
-          if (query) {
-            data = await equipmentApi.get_model_by_name(query);
-          } else if (selectedCategory !== "all") {
-            data = await equipmentApi.get_model_by_category(
-              parseInt(selectedCategory, 10) as EquipmentCategory,
-            );
-          } else {
-            data = await equipmentApi.get_all_models();
-          }
-        } catch (apiError: unknown) {
-          if (isNotFoundError(apiError)) {
-            data = [];
-          } else {
-            throw apiError;
-          }
-        }
-
-        if (onlyAvailable && isAuth && canUseBooking) {
+        if (onlyAvailable && !query && selectedCategory === "all") {
           try {
-            const available = await equipmentApi.available_models_to_me();
-            const availableIds = new Set(available.map((item) => item.id));
-            data = data.filter((item) => availableIds.has(item.id));
+            data = await equipmentApi.available_models_to_me();
           } catch (availabilityError: unknown) {
             if (!isNotFoundError(availabilityError)) {
               throw availabilityError;
             }
             data = [];
+          }
+        } else {
+          const fetchBase = async () => {
+            try {
+              if (query) {
+                return await equipmentApi.get_model_by_name(query);
+              }
+              if (selectedCategory !== "all") {
+                return await equipmentApi.get_model_by_category(
+                  parseInt(selectedCategory, 10) as EquipmentCategory,
+                );
+              }
+              return await equipmentApi.get_model_summaries();
+            } catch (apiError: unknown) {
+              if (isNotFoundError(apiError)) return [];
+              throw apiError;
+            }
+          };
+
+          if (onlyAvailable) {
+            const fetchAvailable = async () => {
+              try {
+                return await equipmentApi.available_models_to_me();
+              } catch (availabilityError: unknown) {
+                if (isNotFoundError(availabilityError)) return [];
+                throw availabilityError;
+              }
+            };
+            const [baseData, available] = await Promise.all([
+              fetchBase(),
+              fetchAvailable(),
+            ]);
+            const availableIds = new Set(available.map((item) => item.id));
+            data = baseData.filter((item) => availableIds.has(item.id));
+          } else {
+            data = await fetchBase();
           }
         }
 
@@ -196,7 +171,7 @@ export default function HomePage() {
         }
       }
     },
-    [canUseBooking, isAuth, onlyAvailable, selectedCategory],
+    [onlyAvailable, selectedCategory],
   );
 
   useEffect(() => {
@@ -217,7 +192,7 @@ export default function HomePage() {
   function clearFilters() {
     setSearchQuery("");
     setSelectedCategory("all");
-    setOnlyAvailable(false);
+    setOnlyAvailableOverride(false);
     setSortOrder("nameAsc");
     setError(null);
   }
@@ -287,7 +262,7 @@ export default function HomePage() {
             {isAuth && canUseBooking && (
               <Button
                 variant={onlyAvailable ? "default" : "outline"}
-                onClick={() => setOnlyAvailable(!onlyAvailable)}
+                onClick={() => setOnlyAvailableOverride(!onlyAvailable)}
                 className="whitespace-nowrap"
               >
                 Доступные мне
@@ -414,15 +389,9 @@ export default function HomePage() {
                     </div>
 
                     {model.description && (
-                      <div className="mb-3 line-clamp-3 break-words text-xs leading-relaxed text-muted-foreground sm:mb-4 sm:text-sm">
-                        <ReactMarkdown
-                          components={markdownPreviewComponents}
-                          remarkPlugins={[remarkGfm, remarkBreaks]}
-                          skipHtml
-                        >
-                          {model.description}
-                        </ReactMarkdown>
-                      </div>
+                      <p className="mb-3 line-clamp-3 whitespace-pre-line break-words text-xs leading-relaxed text-muted-foreground sm:mb-4 sm:text-sm">
+                        {stripMarkdownPreview(model.description)}
+                      </p>
                     )}
 
                     {Object.keys(model.attributes).length > 0 && (

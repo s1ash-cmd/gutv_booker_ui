@@ -1,19 +1,54 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import LogoDark from "@/assets/favicon-dark.svg";
-import LogoLight from "@/assets/favicon-light.svg";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useAuth } from "@/contexts/AuthContext";
-import { authApi } from "@/lib/authApi";
+import { useAuth, userFromAccessToken } from "@/contexts/AuthContext";
+import { ApiError } from "@/lib/api";
+import { type AuthSession, authApi } from "@/lib/authApi";
 import { userApi } from "@/lib/userApi";
+
+export function isSameActiveAuthSession(
+  expected: AuthSession,
+  current: AuthSession,
+): boolean {
+  return (
+    expected.signedIn &&
+    current.signedIn &&
+    expected.sessionId !== null &&
+    current.sessionId === expected.sessionId
+  );
+}
+
+export function isTemporaryProfileError(error: unknown): boolean {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error as { name?: unknown }).name === "SessionChangedError"
+  ) {
+    return false;
+  }
+  if (error instanceof ApiError) {
+    return error.status === 0 || error.status >= 500;
+  }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    typeof (error as { status?: unknown }).status === "number"
+  ) {
+    const status = (error as { status: number }).status;
+    return status === 0 || status >= 500;
+  }
+  return true;
+}
 
 export function RegisterForm() {
   const [showPassword, setShowPassword] = useState(false);
@@ -34,32 +69,44 @@ export function RegisterForm() {
     const password = formData.get("password") as string;
     const confirmPassword = formData.get("confirmPassword") as string;
 
-    if (!firstName || firstName.trim() === "") {
+    const trimmedFirst = firstName?.trim() ?? "";
+    const trimmedLast = lastName?.trim() ?? "";
+    const fullName = `${trimmedFirst} ${trimmedLast}`.trim();
+
+    if (!trimmedFirst) {
       newErrors.firstName = "Имя не может быть пустым";
-    } else if (firstName.includes(" ")) {
+    } else if (/\s/.test(trimmedFirst)) {
       newErrors.firstName = "Имя не должно содержать пробелы";
     }
 
-    if (!lastName || lastName.trim() === "") {
+    if (!trimmedLast) {
       newErrors.lastName = "Фамилия не может быть пустой";
-    } else if (lastName.includes(" ")) {
+    } else if (/\s/.test(trimmedLast)) {
       newErrors.lastName = "Фамилия не должна содержать пробелы";
+    } else if (fullName.length > 120) {
+      newErrors.lastName = "Имя и фамилия не должны превышать 120 символов";
     }
 
-    if (!login || login.trim() === "") {
+    const trimmedLogin = login?.trim() ?? "";
+    if (!trimmedLogin) {
       newErrors.login = "Логин не может быть пустым";
-    } else if (login.includes(" ")) {
+    } else if (/\s/.test(trimmedLogin)) {
       newErrors.login = "Логин не должен содержать пробелы";
-    } else if (login.length < 4) {
+    } else if (trimmedLogin.length < 4) {
       newErrors.login = "Логин должен содержать не менее 4 символов";
+    } else if (trimmedLogin.length > 64) {
+      newErrors.login = "Логин не должен превышать 64 символа";
     }
 
     if (!password || password.trim() === "") {
       newErrors.password = "Пароль не может быть пустым";
-    } else if (password.includes(" ")) {
+    } else if (/\s/.test(password)) {
       newErrors.password = "Пароль не должен содержать пробелы";
     } else if (password.length < 8) {
       newErrors.password = "Пароль должен содержать не менее 8 символов";
+    } else if (new TextEncoder().encode(password).length > 72) {
+      newErrors.password =
+        "Пароль слишком длинный. Используйте до 72 байт в UTF-8.";
     }
 
     if (!confirmPassword || confirmPassword.trim() === "") {
@@ -93,14 +140,24 @@ export function RegisterForm() {
       const password = formData.get("password") as string;
 
       // Registration already signs the new account in; no second login is needed.
-      await authApi.register({
+      const auth = await authApi.register({
         login,
         password,
         name,
         joinYear: currentYear,
       });
+      const registeredSession = authApi.readSession();
+      if (!registeredSession.signedIn || !registeredSession.sessionId) {
+        return;
+      }
+
       try {
         const registeredUser = await userApi.get_me();
+        if (
+          !isSameActiveAuthSession(registeredSession, authApi.readSession())
+        ) {
+          return;
+        }
         setUser({
           id: String(registeredUser.id),
           login: registeredUser.login,
@@ -110,10 +167,26 @@ export function RegisterForm() {
           avatarSeed: registeredUser.avatarSeed,
           avatarUrl: registeredUser.avatarUrl,
         });
-      } catch {
-        // The account exists and is signed in; the next page loads the profile itself.
+      } catch (profileError) {
+        // Restore from the issued JWT ONLY when the registered session is still active
+        // and get_me failed due to a transient network/server error (never after logout,
+        // account switch, SessionChangedError, or auth rejection).
+        if (
+          !isSameActiveAuthSession(registeredSession, authApi.readSession()) ||
+          !isTemporaryProfileError(profileError)
+        ) {
+          return;
+        }
+        const tokenUser = userFromAccessToken(auth.accessToken);
+        if (!tokenUser) {
+          return;
+        }
+        setUser(tokenUser);
       }
 
+      if (!isSameActiveAuthSession(registeredSession, authApi.readSession())) {
+        return;
+      }
       router.push("/");
     } catch (error) {
       setErrors({
@@ -135,24 +208,11 @@ export function RegisterForm() {
   };
 
   return (
-    <div className="flex min-h-dvh w-full items-center justify-center p-4">
+    <div className="flex w-full items-center justify-center p-4">
       <Card className="w-full max-w-[750px] md:max-w-[500px] lg:max-w-[750px]">
         <CardContent className="pt-6">
           <div className="flex justify-center mb-6">
-            <Image
-              src={LogoDark}
-              alt="Logo"
-              width={180}
-              height={180}
-              className="dark:hidden"
-            />
-            <Image
-              src={LogoLight}
-              alt="Logo"
-              width={180}
-              height={180}
-              className="hidden dark:block"
-            />
+            <BrandLogo className="h-[180px] w-[180px]" />
           </div>
 
           <form onSubmit={onSubmit} className="space-y-4">

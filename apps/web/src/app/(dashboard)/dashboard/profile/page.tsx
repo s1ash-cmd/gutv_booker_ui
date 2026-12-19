@@ -10,6 +10,7 @@ import {
   Shield,
   Unlink,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
@@ -19,7 +20,6 @@ import type {
 } from "@/app/models/user/user";
 import { PasswordForm } from "@/components/auth/PasswordForm";
 import { ErrorMessage } from "@/components/ErrorMessage";
-import { AvatarEditor } from "@/components/profile/AvatarEditor";
 import { ProfileHeader } from "@/components/profile/ProfileHeader";
 import {
   ProfileLinkRow,
@@ -38,6 +38,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
+
+const AvatarEditor = dynamic(
+  () =>
+    import("@/components/profile/AvatarEditor").then((mod) => mod.AvatarEditor),
+  { ssr: false },
+);
+
 import { backLabelFor, goBack, readFrom } from "@/lib/backLink";
 import { getRoleLabel, hasRoninAccess } from "@/lib/roles";
 import { userApi } from "@/lib/userApi";
@@ -282,12 +289,14 @@ function ProfileContent() {
           />
         </DialogContent>
       </Dialog>
-      <AvatarEditor
-        user={userData}
-        open={showAvatarDialog}
-        onOpenChange={setShowAvatarDialog}
-        onSaved={updateUser}
-      />
+      {showAvatarDialog && (
+        <AvatarEditor
+          user={userData}
+          open={showAvatarDialog}
+          onOpenChange={setShowAvatarDialog}
+          onSaved={updateUser}
+        />
+      )}
 
       <Dialog open={showLinkDialog} onOpenChange={setShowLinkDialog}>
         <DialogContent>

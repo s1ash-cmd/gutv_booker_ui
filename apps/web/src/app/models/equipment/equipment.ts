@@ -22,7 +22,8 @@ export interface CreateEqModelRequestDto {
   description?: string;
   category: EquipmentCategory;
   osnova: boolean;
-  attributes?: Record<string, any>;
+  attributes?: Record<string, unknown>;
+  initialItemCount?: number;
 }
 
 export interface EqPhotoDto {
@@ -38,7 +39,7 @@ export interface EqModelResponseDto {
   description: string;
   category: EquipmentCategory;
   access: EquipmentAccess;
-  attributes: Record<string, any>;
+  attributes: Record<string, unknown>;
 }
 
 export interface EqItemResponseDto {
@@ -55,6 +56,6 @@ export interface EqModelWithItemsDto {
   description: string;
   category: EquipmentCategory;
   access: EquipmentAccess;
-  attributes: Record<string, any>;
+  attributes: Record<string, unknown>;
   items: EqItemResponseDto[];
 }

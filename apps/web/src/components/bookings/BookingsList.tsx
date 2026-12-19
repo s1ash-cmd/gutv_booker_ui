@@ -406,6 +406,7 @@ function usePendingBookings(enabled: boolean) {
 }
 
 export function BookingsList({ scope }: { scope: "all" | "my" }) {
+  const isAdminView = scope === "all";
   const {
     items,
     totalCount,
@@ -422,18 +423,20 @@ export function BookingsList({ scope }: { scope: "all" | "my" }) {
     setPage,
     clearFilters,
     loadBookings,
-  } = useBookingsPage(scope);
-  const isAdminView = scope === "all";
+  } = useBookingsPage(scope, { splitPending: isAdminView });
   const pending = usePendingBookings(isAdminView);
 
-  // The pending queue is shown separately above the unfiltered admin list.
+  // The pending queue is shown separately above the unfiltered admin list;
+  // server-side excludePending keeps totalCount and pagination exact.
   const splitPending =
     isAdminView && selectedStatus === "all" && !searchQuery.trim();
   const showPendingSection =
     splitPending && page === 1 && Boolean(pending.data?.totalCount);
-  const visibleBookings = splitPending
-    ? items.filter((booking) => booking.status !== "Pending")
-    : items;
+  const visibleBookings = items;
+  const headerTotalCount =
+    splitPending && pending.data
+      ? totalCount + pending.data.totalCount
+      : totalCount;
 
   function changePage(nextPage: number) {
     setPage(nextPage);
@@ -449,7 +452,7 @@ export function BookingsList({ scope }: { scope: "all" | "my" }) {
   const SortIcon = sortOrder === "createdDesc" ? ArrowDown : ArrowUp;
 
   return (
-    <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+    <div className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
       <div className="mx-auto max-w-4xl">
         <div className="mb-4">
           <h1 className="text-xl font-bold sm:text-2xl">
@@ -457,7 +460,7 @@ export function BookingsList({ scope }: { scope: "all" | "my" }) {
           </h1>
           {!loading && (
             <p className="text-sm text-muted-foreground">
-              {pluralize(totalCount, bookingForms)}
+              {pluralize(headerTotalCount, bookingForms)}
               {isAdminView &&
                 Boolean(pending.data?.totalCount) &&
                 ` · ${pending.data?.totalCount} ждут решения`}
@@ -599,6 +602,6 @@ export function BookingsList({ scope }: { scope: "all" | "my" }) {
           </section>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

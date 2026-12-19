@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import toast, { Toaster } from "react-hot-toast";
+import toast from "react-hot-toast";
 import { authApi } from "@/lib/authApi";
 import { userApi } from "@/lib/userApi";
 
@@ -88,16 +88,35 @@ function mapJwtToUser(payload: Record<string, unknown>): User {
   };
 }
 
+export function userFromAccessToken(token: string): User | null {
+  try {
+    return mapJwtToUser(decodeJWT(token));
+  } catch {
+    return null;
+  }
+}
+
 type AuthState = {
   user: User | null;
   isLoading: boolean;
   sessionKey: string;
+  subtreeKey: string;
 };
 
-// The subtree remounts when the login session changes (another account, a logout), not
-// when the access token is rotated within the same session.
+// The subtree remounts when an initialized login session changes (another account, a logout),
+// not on initial hydration and not when the access token is rotated within the same session.
 function getSessionKey(session: ReturnType<typeof authApi.readSession>) {
   return JSON.stringify([session.sessionId, session.signedIn]);
+}
+
+function nextSubtreeKey(previous: AuthState, nextSessionKey: string) {
+  if (
+    previous.sessionKey === "initial" ||
+    previous.sessionKey === nextSessionKey
+  ) {
+    return previous.subtreeKey;
+  }
+  return nextSessionKey;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -105,6 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user: null,
     isLoading: true,
     sessionKey: "initial",
+    subtreeKey: "initial",
   });
   const requestVersion = useRef(0);
   const lastSnapshot = useRef<string | null>(null);
@@ -114,11 +134,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     requestVersion.current += 1;
     const session = authApi.readSession();
     lastSnapshot.current = JSON.stringify(session);
-    setState({
+    const sessionKey = getSessionKey(session);
+    setState((previous) => ({
       user,
       isLoading: false,
-      sessionKey: getSessionKey(session),
-    });
+      sessionKey,
+      subtreeKey: nextSubtreeKey(previous, sessionKey),
+    }));
   }, []);
 
   useEffect(() => {
@@ -138,7 +160,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         JSON.stringify(authApi.readSession()) === snapshot;
 
       if (!session.signedIn) {
-        setState({ user: null, isLoading: false, sessionKey });
+        setState((previous) => ({
+          user: null,
+          isLoading: false,
+          sessionKey,
+          subtreeKey: nextSubtreeKey(previous, sessionKey),
+        }));
         return;
       }
 
@@ -146,22 +173,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setState((previous) =>
         previous.sessionKey === sessionKey
           ? { ...previous, isLoading: true }
-          : { user: null, isLoading: true, sessionKey },
+          : {
+              user: null,
+              isLoading: true,
+              sessionKey,
+              subtreeKey: nextSubtreeKey(previous, sessionKey),
+            },
       );
 
       try {
         // After a reload the access token comes from the refresh cookie.
         const token = await authApi.getAccessToken();
         if (!isCurrent() || !token) return;
-        setState({
+        setState((previous) => ({
           user: mapJwtToUser(decodeJWT(token)),
           isLoading: true,
           sessionKey,
-        });
+          subtreeKey: nextSubtreeKey(previous, sessionKey),
+        }));
 
         const freshUser = await userApi.get_me();
         if (isCurrent()) {
-          setState({
+          setState((previous) => ({
             user: {
               id: String(freshUser.id),
               login: freshUser.login,
@@ -173,7 +206,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             },
             isLoading: false,
             sessionKey,
-          });
+            subtreeKey: nextSubtreeKey(previous, sessionKey),
+          }));
         }
       } catch (error) {
         if (isCurrent())
@@ -229,7 +263,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      key={state.sessionKey}
+      key={state.subtreeKey}
       value={{
         user: state.user,
         isAuth: !!state.user,
@@ -238,7 +272,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser,
       }}
     >
-      <Toaster position="top-center" />
       {children}
     </AuthContext.Provider>
   );

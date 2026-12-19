@@ -2,8 +2,8 @@
 
 import { ChevronLeft, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { EquipmentCategory } from "@/app/models/equipment/equipment";
+import { useRef, useState } from "react";
+import type { EquipmentCategory } from "@/app/models/equipment/equipment";
 import { AdminOnly } from "@/components/AdminOnly";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { Button } from "@/components/ui/button";
@@ -18,23 +18,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { goBackOrFallback } from "@/lib/backLink";
+import { pluralize } from "@/lib/bookingPresentation";
 import { equipmentApi } from "@/lib/equipmentApi";
+import { equipmentCategoryNames as categoryNames } from "@/lib/equipmentPresentation";
 import { getErrorMessage } from "@/lib/userFacingMessages";
+import { randomId } from "@/lib/utils";
 
 type EquipmentAttribute = { id: string; key: string; value: string };
-
-const categoryNames: Record<EquipmentCategory, string> = {
-  [EquipmentCategory.Camera]: "Камера",
-  [EquipmentCategory.Lens]: "Объектив",
-  [EquipmentCategory.Card]: "Карта памяти",
-  [EquipmentCategory.Battery]: "Аккумулятор",
-  [EquipmentCategory.Charger]: "Зарядное устройство",
-  [EquipmentCategory.Sound]: "Звук",
-  [EquipmentCategory.Stand]: "Штативы и стойки",
-  [EquipmentCategory.Light]: "Свет",
-  [EquipmentCategory.Filters]: "Фильтры и переходники",
-  [EquipmentCategory.Other]: "Прочее",
-};
 
 export default function CreateEquipmentPage() {
   return (
@@ -51,10 +42,16 @@ function CreateEquipmentForm() {
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<string>("");
   const [osnova, setOsnova] = useState(false);
-  const [itemCount, setItemCount] = useState(1);
+  const [itemCountInput, setItemCountInput] = useState("1");
   const [attributes, setAttributes] = useState<EquipmentAttribute[]>([]);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const submittingRef = useRef(false);
+
+  const trimmedCount = itemCountInput.trim();
+  const parsedItemCount = /^\d+$/.test(trimmedCount)
+    ? Number.parseInt(trimmedCount, 10)
+    : Number.NaN;
 
   const clearError = (field: string) => {
     if (errors[field]) {
@@ -83,9 +80,9 @@ function CreateEquipmentForm() {
       newErrors.category = "Выберите категорию оборудования";
     }
 
-    if (itemCount < 1) {
+    if (!Number.isInteger(parsedItemCount) || parsedItemCount < 1) {
       newErrors.itemCount = "Необходимо создать хотя бы 1 экземпляр";
-    } else if (itemCount > 100) {
+    } else if (parsedItemCount > 100) {
       newErrors.itemCount = "Максимум 100 экземпляров за раз";
     }
 
@@ -119,7 +116,7 @@ function CreateEquipmentForm() {
   const addAttribute = () => {
     setAttributes((current) => [
       ...current,
-      { id: crypto.randomUUID(), key: "", value: "" },
+      { id: randomId(), key: "", value: "" },
     ]);
   };
 
@@ -147,6 +144,7 @@ function CreateEquipmentForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingRef.current) return;
 
     const validationErrors = validateForm();
     if (Object.keys(validationErrors).length > 0) {
@@ -157,6 +155,7 @@ function CreateEquipmentForm() {
     setErrors({});
 
     try {
+      submittingRef.current = true;
       setLoading(true);
 
       const attributesObject: Record<string, string> = {};
@@ -175,16 +174,10 @@ function CreateEquipmentForm() {
           Object.keys(attributesObject).length > 0
             ? attributesObject
             : undefined,
+        initialItemCount: parsedItemCount,
       };
 
       const result = await equipmentApi.create_model(equipmentData);
-
-      const itemPromises = [];
-      for (let i = 0; i < itemCount; i++) {
-        itemPromises.push(equipmentApi.create_item(result.id));
-      }
-
-      await Promise.all(itemPromises);
 
       router.push(`/equipment/${result.id}`);
     } catch (error: unknown) {
@@ -193,15 +186,21 @@ function CreateEquipmentForm() {
         form: getErrorMessage(error, "Не удалось создать оборудование"),
       });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }
 
   return (
-    <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+    <div className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={() => router.back()} size="icon">
+          <Button
+            variant="ghost"
+            onClick={() => goBackOrFallback(router, "/dashboard")}
+            size="icon"
+            aria-label="Назад"
+          >
             <ChevronLeft className="w-4 h-4" />
           </Button>
           <div>
@@ -275,6 +274,7 @@ function CreateEquipmentForm() {
               disabled={loading}
             >
               <SelectTrigger
+                id="category"
                 className={errors.category ? "border-destructive" : ""}
               >
                 <SelectValue placeholder="Выберите категорию" />
@@ -299,12 +299,13 @@ function CreateEquipmentForm() {
             <Input
               id="itemCount"
               type="number"
+              inputMode="numeric"
               min="1"
               max="100"
               placeholder="Введите количество"
-              value={itemCount}
+              value={itemCountInput}
               onChange={(e) => {
-                setItemCount(Number.parseInt(e.target.value, 10) || 1);
+                setItemCountInput(e.target.value);
                 clearError("itemCount");
               }}
               className={errors.itemCount ? "border-destructive" : ""}
@@ -314,13 +315,15 @@ function CreateEquipmentForm() {
               <p className="text-sm text-destructive">{errors.itemCount}</p>
             )}
             <p className="text-xs text-muted-foreground">
-              Будет создано {itemCount}{" "}
-              {itemCount === 1
-                ? "экземпляр"
-                : itemCount > 1 && itemCount < 5
-                  ? "экземпляра"
-                  : "экземпляров"}{" "}
-              с уникальными инвентарными номерами
+              {Number.isInteger(parsedItemCount) &&
+              parsedItemCount >= 1 &&
+              parsedItemCount <= 100
+                ? `Будет создано ${pluralize(parsedItemCount, {
+                    one: "экземпляр",
+                    few: "экземпляра",
+                    many: "экземпляров",
+                  })} с уникальными инвентарными номерами`
+                : "Укажите число от 1 до 100"}
             </p>
           </div>
 
@@ -336,7 +339,7 @@ function CreateEquipmentForm() {
               htmlFor="osnova"
               className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
             >
-              Доступно только основы
+              Доступно только основе
             </Label>
           </div>
 
@@ -448,7 +451,7 @@ function CreateEquipmentForm() {
               type="button"
               variant="outline"
               size="lg"
-              onClick={() => router.back()}
+              onClick={() => goBackOrFallback(router, "/dashboard")}
               disabled={loading}
             >
               Отмена
@@ -456,6 +459,6 @@ function CreateEquipmentForm() {
           </div>
         </form>
       </div>
-    </main>
+    </div>
   );
 }

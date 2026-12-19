@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type BookingPage, bookingApi } from "@/lib/bookingApi";
 
-export function useBookingsPage(scope: "all" | "my") {
+export function useBookingsPage(
+  scope: "all" | "my",
+  config?: { splitPending?: boolean },
+) {
+  const splitPending = config?.splitPending === true;
   const [searchQuery, setSearchQuery] = useState("");
   const [filters, setFilters] = useState({
     page: 1,
@@ -36,7 +40,15 @@ export function useBookingsPage(scope: "all" | "my") {
     setLoading(true);
     setError(null);
     try {
-      const data = await bookingApi.get_page(scope, filters);
+      const excludePending =
+        splitPending &&
+        scope === "all" &&
+        filters.status === "all" &&
+        !filters.search.trim();
+      const requestOptions = excludePending
+        ? { ...filters, excludePending: true }
+        : filters;
+      const data = await bookingApi.get_page(scope, requestOptions);
       if (requestId === latestRequestId.current) setResult(data);
     } catch (err: unknown) {
       if (requestId !== latestRequestId.current) return;
@@ -49,7 +61,7 @@ export function useBookingsPage(scope: "all" | "my") {
     } finally {
       if (requestId === latestRequestId.current) setLoading(false);
     }
-  }, [scope, filters]);
+  }, [scope, filters, splitPending]);
 
   useEffect(() => {
     void loadBookings();
@@ -59,22 +71,33 @@ export function useBookingsPage(scope: "all" | "my") {
   }, [loadBookings]);
 
   function setSelectedStatus(status: string) {
-    setLoading(true);
-    setFilters((current) => ({ ...current, status, page: 1 }));
+    setFilters((current) => {
+      if (current.status === status && current.page === 1) return current;
+      setLoading(true);
+      return { ...current, status, page: 1 };
+    });
   }
 
   function setSortOrder(sortOrder: "createdDesc" | "createdAsc") {
-    setLoading(true);
-    setFilters((current) => ({
-      ...current,
-      oldestFirst: sortOrder === "createdAsc",
-      page: 1,
-    }));
+    const oldestFirst = sortOrder === "createdAsc";
+    setFilters((current) => {
+      if (current.oldestFirst === oldestFirst && current.page === 1)
+        return current;
+      setLoading(true);
+      return {
+        ...current,
+        oldestFirst,
+        page: 1,
+      };
+    });
   }
 
   function setPage(page: number) {
-    setLoading(true);
-    setFilters((current) => ({ ...current, page }));
+    setFilters((current) => {
+      if (current.page === page) return current;
+      setLoading(true);
+      return { ...current, page };
+    });
   }
 
   function clearFilters() {

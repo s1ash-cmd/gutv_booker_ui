@@ -8,10 +8,10 @@ import {
   Send,
   Trash2,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ErrorMessage } from "@/components/ErrorMessage";
-import { PhotoPicker } from "@/components/photos/PhotoPicker";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,16 +27,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { type Announcement, announcementApi } from "@/lib/announcementApi";
 import { getApiResourceUrl } from "@/lib/api";
+import { formatStudioDateTime } from "@/lib/dateFormat";
+import { randomId } from "@/lib/utils";
 
-const formatDate = (value: string) =>
-  new Date(value).toLocaleString("ru-RU", {
-    timeZone: "Europe/Moscow",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+const PhotoPicker = dynamic(
+  () =>
+    import("@/components/photos/PhotoPicker").then((mod) => mod.PhotoPicker),
+  { ssr: false },
+);
 
 export default function AnnouncementsPage() {
   const { user, isAuth, isLoading: authLoading } = useAuth();
@@ -168,7 +166,7 @@ export default function AnnouncementsPage() {
         submission.current.photo !== photo
       ) {
         submission.current = {
-          key: crypto.randomUUID(),
+          key: randomId(),
           title: cleanTitle,
           body: cleanBody,
           photo,
@@ -387,17 +385,19 @@ export default function AnnouncementsPage() {
                       </div>
                     )}
                   </div>
-                  <PhotoPicker
-                    open={photoPickerOpen}
-                    onOpenChange={setPhotoPickerOpen}
-                    title="Фото объявления"
-                    description="Выберите фотографию. Её можно повернуть или обрезать перед публикацией."
-                    maxFiles={1}
-                    onSave={(file) => {
-                      setPhoto(file);
-                      setPublishError("");
-                    }}
-                  />
+                  {photoPickerOpen && (
+                    <PhotoPicker
+                      open={photoPickerOpen}
+                      onOpenChange={setPhotoPickerOpen}
+                      title="Фото объявления"
+                      description="Выберите фотографию. Её можно повернуть или обрезать перед публикацией."
+                      maxFiles={1}
+                      onSave={(file) => {
+                        setPhoto(file);
+                        setPublishError("");
+                      }}
+                    />
+                  )}
                   <p className="text-sm text-muted-foreground">
                     Также можно опубликовать через команду /announce в
                     Telegram-боте.
@@ -459,7 +459,7 @@ export default function AnnouncementsPage() {
                   <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                       <time dateTime={item.createdAt}>
-                        {formatDate(item.createdAt)} МСК
+                        {formatStudioDateTime(item.createdAt)}
                       </time>
                       <span className="wrap-anywhere">{item.authorName}</span>
                     </div>

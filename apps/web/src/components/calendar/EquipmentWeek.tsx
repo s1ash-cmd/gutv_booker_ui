@@ -1,8 +1,13 @@
-import { addDays, format, isToday, isWeekend } from "date-fns";
+import { format, isToday, isWeekend } from "date-fns";
 import { ru } from "date-fns/locale";
 import { Fragment, useLayoutEffect, useRef } from "react";
 import type { BookingCalendarItemDto } from "@/app/models/booking/booking";
 import { bookingStatusNames } from "@/lib/bookingPresentation";
+import {
+  formatStudioDayTime,
+  formatStudioTime,
+  studioDayBoundsMs,
+} from "@/lib/dateFormat";
 import { cn } from "@/lib/utils";
 
 export type CalendarUnit = {
@@ -13,24 +18,23 @@ export type CalendarUnit = {
 };
 
 export function overlapsDay(booking: BookingCalendarItemDto, day: Date) {
+  const { startMs, endMs } = studioDayBoundsMs(day);
   return (
-    Date.parse(booking.startTime) < addDays(day, 1).getTime() &&
-    Date.parse(booking.endTime) > day.getTime()
+    Date.parse(booking.startTime) < endMs &&
+    Date.parse(booking.endTime) > startMs
   );
 }
 
 export function formatBookingPeriod(booking: BookingCalendarItemDto) {
-  return [booking.startTime, booking.endTime]
-    .map((time) => format(new Date(time), "d MMM HH:mm", { locale: ru }))
-    .join(" — ");
+  return `${formatStudioDayTime(booking.startTime)} — ${formatStudioDayTime(booking.endTime)} МСК`;
 }
 
 function getTimelinePosition(time: number, days: Date[]) {
-  const index = days.findIndex((day) => time < addDays(day, 1).getTime());
+  const index = days.findIndex((day) => time < studioDayBoundsMs(day).endMs);
   if (index === -1) return days.length;
-  const day = days[index];
-  const elapsed = Math.max(0, time - day.getTime());
-  return index + elapsed / (addDays(day, 1).getTime() - day.getTime());
+  const { startMs, endMs } = studioDayBoundsMs(days[index]);
+  const elapsed = Math.max(0, time - startMs);
+  return index + elapsed / (endMs - startMs);
 }
 
 function layoutTimeline(bookings: BookingCalendarItemDto[], days: Date[]) {
@@ -47,14 +51,15 @@ function layoutTimeline(bookings: BookingCalendarItemDto[], days: Date[]) {
 }
 
 function slotText(booking: BookingCalendarItemDto, day: Date) {
-  const start = new Date(booking.startTime);
-  const end = new Date(booking.endTime);
-  const startsToday = start >= day;
-  const endsToday = end < addDays(day, 1);
+  const { startMs, endMs } = studioDayBoundsMs(day);
+  const start = Date.parse(booking.startTime);
+  const end = Date.parse(booking.endTime);
+  const startsToday = start >= startMs;
+  const endsToday = end < endMs;
   if (startsToday && endsToday)
-    return `${format(start, "HH:mm")}–${format(end, "HH:mm")}`;
-  if (startsToday) return `с ${format(start, "HH:mm")}`;
-  if (endsToday) return `до ${format(end, "HH:mm")}`;
+    return `${formatStudioTime(booking.startTime)}–${formatStudioTime(booking.endTime)}`;
+  if (startsToday) return `с ${formatStudioTime(booking.startTime)}`;
+  if (endsToday) return `до ${formatStudioTime(booking.endTime)}`;
   return "Весь день";
 }
 
@@ -308,8 +313,8 @@ export function EquipmentWeek({
                               aria-hidden="true"
                               className="hidden truncate text-[10px] leading-tight text-muted-foreground @[80px]:block"
                             >
-                              {format(new Date(booking.startTime), "HH:mm")}–
-                              {format(new Date(booking.endTime), "HH:mm")}
+                              {formatStudioTime(booking.startTime)}–
+                              {formatStudioTime(booking.endTime)}
                             </span>
                           </button>
                         ))}

@@ -1,13 +1,11 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import LogoDark from "@/assets/favicon-dark.svg";
-import LogoLight from "@/assets/favicon-light.svg";
 import { PasswordResetDialog } from "@/components/auth/PasswordResetDialog";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -111,24 +109,11 @@ export function LoginForm() {
   };
 
   return (
-    <div className="flex min-h-dvh w-full items-center justify-center p-4">
+    <div className="flex w-full items-center justify-center p-4">
       <Card className="w-full max-w-[600px] md:max-w-[400px] lg:max-w-[600px]">
         <CardContent className="pt-6">
           <div className="flex justify-center mb-6">
-            <Image
-              src={LogoDark}
-              alt="Logo"
-              width={200}
-              height={200}
-              className="dark:hidden"
-            />
-            <Image
-              src={LogoLight}
-              alt="Logo"
-              width={200}
-              height={200}
-              className="hidden dark:block"
-            />
+            <BrandLogo className="h-[200px] w-[200px]" />
           </div>
 
           <form ref={loginForm} onSubmit={onSubmit} className="space-y-4">

@@ -175,7 +175,7 @@ function UsersList() {
   const SortIcon = sortOrder === "asc" ? ArrowUp : ArrowDown;
 
   return (
-    <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+    <div className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
       <div className="mx-auto max-w-5xl">
         <div className="mb-4">
           <h1 className="text-xl font-bold sm:text-2xl">Пользователи</h1>
@@ -378,6 +378,6 @@ function UsersList() {
           </div>
         )}
       </div>
-    </main>
+    </div>
   );
 }

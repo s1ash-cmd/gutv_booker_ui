@@ -2,7 +2,7 @@
 
 import { ArrowLeft, ChevronRight, Paperclip, Search } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useDeferredValue, useState } from "react";
+import { useCallback, useState } from "react";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
   type Feedback,
   type FeedbackKind,
@@ -45,7 +46,7 @@ export function AdminFeedback({ initialId }: { initialId?: number }) {
   );
   const [kindFilter, setKindFilter] = useState<"all" | FeedbackKind>("all");
   const [search, setSearch] = useState("");
-  const query = useDeferredValue(search.trim());
+  const query = useDebouncedValue(search.trim(), 300);
   const load = useCallback(
     (cursor: number | null) =>
       feedbackApi.adminList(
@@ -236,7 +237,7 @@ export function AdminFeedback({ initialId }: { initialId?: number }) {
                       <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                         <span>№{item.id}</span>
                         <time dateTime={item.createdAt}>
-                          {formatFeedbackDate(item.createdAt)} МСК
+                          {formatFeedbackDate(item.createdAt)}
                         </time>
                         {item.attachments.length > 0 && (
                           <span className="inline-flex items-center gap-1">

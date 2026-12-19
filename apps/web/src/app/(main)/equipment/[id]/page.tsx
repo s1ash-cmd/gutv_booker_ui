@@ -5,7 +5,6 @@ import { ru } from "date-fns/locale";
 import {
   ArrowLeft,
   Calendar as CalendarIcon,
-  Check,
   CircleCheck,
   CircleX,
   Edit3,
@@ -26,26 +25,13 @@ import remarkGfm from "remark-gfm";
 import {
   type EqItemResponseDto,
   EquipmentAccess,
-  EquipmentCategory,
 } from "@/app/models/equipment/equipment";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import { EquipmentDetailDialogs } from "@/components/equipment/EquipmentDetailDialogs";
 import { EquipmentPhotos } from "@/components/equipment/EquipmentPhotos";
 import { EquipmentUsageHistory } from "@/components/equipment/EquipmentUsageHistory";
 import { InventoryPickerDialog } from "@/components/equipment/InventoryPickerDialog";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
-import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { useEquipmentBooking } from "@/hooks/use-equipment-booking";
 import {
@@ -53,29 +39,15 @@ import {
   useEquipmentDetails,
 } from "@/hooks/use-equipment-details";
 import { backLabelFor, goBack, readFrom } from "@/lib/backLink";
+import { pluralize } from "@/lib/bookingPresentation";
 import { equipmentApi } from "@/lib/equipmentApi";
+import {
+  equipmentAccessNames as accessNames,
+  equipmentCategoryNames as categoryNames,
+} from "@/lib/equipmentPresentation";
 import { getEquipmentRecommendations } from "@/lib/equipmentRecommendations";
 import { getErrorMessage } from "@/lib/userFacingMessages";
-import { cn } from "@/lib/utils";
-
-const categoryNames: Record<EquipmentCategory, string> = {
-  [EquipmentCategory.Camera]: "Камера",
-  [EquipmentCategory.Lens]: "Объектив",
-  [EquipmentCategory.Card]: "Карта памяти",
-  [EquipmentCategory.Battery]: "Аккумулятор",
-  [EquipmentCategory.Charger]: "Зарядное устройство",
-  [EquipmentCategory.Sound]: "Звук",
-  [EquipmentCategory.Stand]: "Штативы и стойки",
-  [EquipmentCategory.Light]: "Свет",
-  [EquipmentCategory.Filters]: "Фильтры и переходники",
-  [EquipmentCategory.Other]: "Прочее",
-};
-
-const accessNames: Record<EquipmentAccess, string> = {
-  [EquipmentAccess.User]: "Все пользователи",
-  [EquipmentAccess.Osnova]: "Основа",
-  [EquipmentAccess.Ronin]: "Требуется разрешение",
-};
+import { cn, randomId } from "@/lib/utils";
 
 const equipmentMarkdownComponents: Components = {
   img: ({ alt, ...props }) => (
@@ -228,7 +200,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
     setEditDescription(model.description ?? "");
     setEditAttributes(
       Object.entries(model.attributes ?? {}).map(([key, value]) => ({
-        id: crypto.randomUUID(),
+        id: randomId(),
         key,
         value: formatAttributeValue(value),
       })),
@@ -239,7 +211,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
   const addEditAttribute = () => {
     setEditAttributes((prevAttributes) => [
       ...prevAttributes,
-      { id: crypto.randomUUID(), key: "", value: "" },
+      { id: randomId(), key: "", value: "" },
     ]);
   };
 
@@ -554,8 +526,13 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
               {isRangeMode && (
                 <div className="mt-4 px-4 py-3 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 rounded-lg">
                   <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                    Найдено {availableInRangeCount} свободных экземпляров в
-                    выбранный период
+                    Найдено:{" "}
+                    {pluralize(availableInRangeCount, {
+                      one: "свободный экземпляр",
+                      few: "свободных экземпляра",
+                      many: "свободных экземпляров",
+                    })}{" "}
+                    в выбранный период
                   </p>
                 </div>
               )}
@@ -940,345 +917,52 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
         />
       )}
 
-      <Dialog open={showDatePicker} onOpenChange={setShowDatePicker}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-[95vw] overflow-y-auto pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:max-w-[650px] md:max-w-[750px]">
-          <DialogHeader>
-            <DialogTitle>Выбор периода</DialogTitle>
-            <DialogDescription>
-              Выберите даты и время начала и окончания бронирования
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2">
-            <div className="flex justify-center w-full overflow-x-auto">
-              <Calendar
-                mode="range"
-                selected={date}
-                onSelect={setDate}
-                numberOfMonths={2}
-                locale={ru}
-                className="rounded-lg border p-2"
-                classNames={{
-                  months:
-                    "flex flex-col sm:flex-row space-y-4 sm:space-x-2 sm:space-y-0",
-                  month: "space-y-2",
-                  caption: "flex justify-center pt-1 relative items-center",
-                  caption_label: "text-xs sm:text-sm font-medium",
-                  nav: "space-x-1 flex items-center",
-                  nav_button:
-                    "h-6 w-6 sm:h-7 sm:w-7 bg-transparent p-0 opacity-50 hover:opacity-100",
-                  nav_button_previous: "absolute left-0 sm:left-1",
-                  nav_button_next: "absolute right-0 sm:right-1",
-                  table: "w-full border-collapse",
-                  head_row: "flex",
-                  head_cell:
-                    "text-muted-foreground rounded-md w-7 sm:w-9 font-normal text-[10px] sm:text-xs",
-                  row: "flex w-full mt-0.5 sm:mt-1",
-                  cell: "h-7 w-7 sm:h-9 sm:w-9 text-center text-xs sm:text-sm p-0 relative",
-                  day: "h-7 w-7 sm:h-9 sm:w-9 p-0 font-normal aria-selected:opacity-100 hover:bg-accent hover:text-accent-foreground rounded-md transition-colors",
-                  day_selected:
-                    "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground",
-                  day_today: "bg-accent text-accent-foreground font-semibold",
-                  day_outside: "text-muted-foreground opacity-50",
-                  day_disabled: "text-muted-foreground opacity-50",
-                  day_range_middle:
-                    "aria-selected:bg-accent aria-selected:text-accent-foreground",
-                  day_hidden: "invisible",
-                }}
-              />
-            </div>
-
-            <Separator />
-            <div className="grid grid-cols-2 gap-3 px-2 sm:px-4">
-              <div className="space-y-2">
-                <Label htmlFor="start-time" className="text-xs sm:text-sm">
-                  Время начала
-                </Label>
-                <Input
-                  id="start-time"
-                  type="time"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="h-9 sm:h-10"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="end-time" className="text-xs sm:text-sm">
-                  Время окончания
-                </Label>
-                <Input
-                  id="end-time"
-                  type="time"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="h-9 sm:h-10"
-                />
-              </div>
-            </div>
-
-            {date?.from && date?.to && (
-              <div className="bg-primary/10 border border-primary/20 rounded-lg p-2 sm:p-3 mx-2 sm:mx-4">
-                <p className="text-xs sm:text-sm font-medium text-center wrap-break-word">
-                  {format(date.from, "d MMMM yyyy", { locale: ru })} в{" "}
-                  {startTime} → {format(date.to, "d MMMM yyyy", { locale: ru })}{" "}
-                  в {endTime}
-                </p>
-              </div>
-            )}
-          </div>
-
-          <DialogFooter className="gap-2 pb-[env(safe-area-inset-bottom)] flex-col sm:flex-row">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setShowDatePicker(false);
-                setRangeError(null);
-              }}
-              className="w-full sm:w-auto"
-            >
-              Отмена
-            </Button>
-            <Button
-              onClick={handleConfirmDates}
-              disabled={rangeLoading || !date?.from || !date?.to}
-              className="w-full sm:w-auto"
-            >
-              {rangeLoading ? (
-                <span className="flex items-center gap-2">
-                  <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                  Проверяем...
-                </span>
-              ) : (
-                <>
-                  <Check className="w-4 h-4 mr-2" />
-                  Применить
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[520px]">
-          <form onSubmit={handleUpdateModelProperties} className="space-y-4">
-            <DialogHeader>
-              <DialogTitle>Свойства оборудования</DialogTitle>
-              <DialogDescription>
-                Измените название, описание и характеристики модели.
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-2">
-              <Label htmlFor="equipment-name">Название</Label>
-              <Input
-                id="equipment-name"
-                value={editName}
-                onChange={(event) => setEditName(event.target.value)}
-                disabled={editingModel}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="equipment-description">
-                Описание (необязательно)
-              </Label>
-              <Textarea
-                id="equipment-description"
-                placeholder="Подробное описание оборудования"
-                value={editDescription}
-                onChange={(event) => setEditDescription(event.target.value)}
-                rows={4}
-                disabled={editingModel}
-              />
-              <p className="text-xs text-muted-foreground">
-                Если заполнено — не менее 5 символов.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <Label>Атрибуты</Label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={addEditAttribute}
-                  disabled={editingModel}
-                >
-                  <Plus className="mr-2 h-4 w-4" />
-                  Добавить
-                </Button>
-              </div>
-
-              {editAttributes.length > 0 ? (
-                <div className="space-y-3">
-                  {editAttributes.map((attribute, index) => (
-                    <div
-                      key={attribute.id}
-                      className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start"
-                    >
-                      <div className="flex-1">
-                        <Input
-                          placeholder="Название"
-                          value={attribute.key}
-                          onChange={(event) =>
-                            updateEditAttribute(
-                              index,
-                              "key",
-                              event.target.value,
-                            )
-                          }
-                          disabled={editingModel}
-                        />
-                      </div>
-
-                      <div className="flex-1">
-                        <Input
-                          placeholder="Значение"
-                          value={attribute.value}
-                          onChange={(event) =>
-                            updateEditAttribute(
-                              index,
-                              "value",
-                              event.target.value,
-                            )
-                          }
-                          disabled={editingModel}
-                        />
-                      </div>
-
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => removeEditAttribute(index)}
-                        disabled={editingModel}
-                        title="Удалить атрибут"
-                      >
-                        <X className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Добавьте характеристики оборудования: крепление, фокусное
-                  расстояние, вес и другие параметры.
-                </p>
-              )}
-            </div>
-
-            {isAdmin && (
-              <div className="space-y-2">
-                <Label>Фотографии</Label>
-                <EquipmentPhotos
-                  modelId={model.id}
-                  name={model.name}
-                  photos={model.photos ?? []}
-                  isAdmin
-                  onPhotosChange={(update) => {
-                    setModel((current) =>
-                      current
-                        ? { ...current, photos: update(current.photos ?? []) }
-                        : current,
-                    );
-                  }}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Изменения фотографий сохраняются сразу.
-                </p>
-              </div>
-            )}
-
-            {adminError && <ErrorMessage message={adminError} />}
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setShowEditDialog(false)}
-                disabled={editingModel}
-              >
-                Отмена
-              </Button>
-              <Button type="submit" disabled={editingModel}>
-                {editingModel ? "Сохраняем..." : "Сохранить"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={showDeleteModelDialog}
-        onOpenChange={setShowDeleteModelDialog}
-      >
-        <DialogContent className="sm:max-w-[460px]">
-          <DialogHeader>
-            <DialogTitle>Удалить модель?</DialogTitle>
-            <DialogDescription>
-              Модель и все ее экземпляры будут удалены из каталога.
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setShowDeleteModelDialog(false)}
-              disabled={deletingModel}
-            >
-              Отмена
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDeleteModel}
-              disabled={deletingModel}
-            >
-              {deletingModel ? "Удаляем..." : "Удалить"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={itemPendingDelete !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setItemPendingDelete(null);
-          }
+      <EquipmentDetailDialogs
+        model={model}
+        isAdmin={isAdmin}
+        showDatePicker={showDatePicker}
+        setShowDatePicker={setShowDatePicker}
+        date={date}
+        setDate={setDate}
+        startTime={startTime}
+        setStartTime={setStartTime}
+        endTime={endTime}
+        setEndTime={setEndTime}
+        rangeLoading={rangeLoading}
+        rangeError={rangeError}
+        setRangeError={setRangeError}
+        onConfirmDates={() => void handleConfirmDates()}
+        showEditDialog={showEditDialog}
+        setShowEditDialog={setShowEditDialog}
+        editName={editName}
+        setEditName={setEditName}
+        editDescription={editDescription}
+        setEditDescription={setEditDescription}
+        editAttributes={editAttributes}
+        onAddEditAttribute={addEditAttribute}
+        onRemoveEditAttribute={removeEditAttribute}
+        onUpdateEditAttribute={updateEditAttribute}
+        onUpdateModelProperties={(event) =>
+          void handleUpdateModelProperties(event)
+        }
+        onPhotosChange={(update) => {
+          setModel((current) =>
+            current
+              ? { ...current, photos: update(current.photos ?? []) }
+              : current,
+          );
         }}
-      >
-        <DialogContent className="sm:max-w-[460px]">
-          <DialogHeader>
-            <DialogTitle>Удалить экземпляр?</DialogTitle>
-            <DialogDescription>
-              Экземпляр {itemPendingDelete?.inventoryNumber} исчезнет из
-              каталога и из выбора при бронировании. Если его уже бронировали,
-              прошлые бронирования сохранят этот инвентарный номер, а новый
-              экземпляр его не получит. Экземпляр в действующем бронировании
-              удалить нельзя.
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setItemPendingDelete(null)}
-              disabled={deletingItemId !== null}
-            >
-              Отмена
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDeleteItem}
-              disabled={deletingItemId !== null}
-            >
-              {deletingItemId !== null ? "Удаляем..." : "Удалить"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        editingModel={editingModel}
+        adminError={adminError}
+        showDeleteModelDialog={showDeleteModelDialog}
+        setShowDeleteModelDialog={setShowDeleteModelDialog}
+        deletingModel={deletingModel}
+        onDeleteModel={() => void handleDeleteModel()}
+        itemPendingDelete={itemPendingDelete}
+        setItemPendingDelete={setItemPendingDelete}
+        deletingItemId={deletingItemId}
+        onDeleteItem={() => void handleDeleteItem()}
+      />
     </main>
   );
 }
