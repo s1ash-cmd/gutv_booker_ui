@@ -40,6 +40,8 @@ jobs:
 
           npm ci
           npm test
+          rm -rf .next/types .next/dev/types
+          npx next typegen
           npx tsc --noEmit
           npm run lint
           npm run build
