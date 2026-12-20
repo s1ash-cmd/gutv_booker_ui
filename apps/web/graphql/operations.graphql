@@ -216,3 +216,54 @@ query EquipmentRecommendations {
     itemsCount
   }
 }
+
+fragment AdminDashboardBookingFields on AdminDashboardBooking {
+  id
+  reason
+  startTime
+  endTime
+  status
+  equipmentCount
+  hasWarnings
+  userName
+  login
+  userRole
+  userAvatarSeed
+  userAvatarUrl
+}
+
+query AdminDashboardSummary {
+  adminDashboardSummary {
+    generatedAt
+    pendingBookingsCount
+    overdueBookingsCount
+    activeBookingsCount
+    todayPickupsCount
+    todayReturnsCount
+    newFeedbackCount
+    inProgressFeedbackCount
+    equipmentModelsCount
+    equipmentUnitsCount
+    inoperableUnitsCount
+    totalUsersCount
+    bannedUsersCount
+    pendingBookings {
+      ...AdminDashboardBookingFields
+    }
+    overdueBookings {
+      ...AdminDashboardBookingFields
+    }
+    todaySchedule {
+      ...AdminDashboardBookingFields
+    }
+    openFeedback {
+      id
+      kind
+      subject
+      status
+      createdAt
+      authorName
+      authorLogin
+    }
+  }
+}

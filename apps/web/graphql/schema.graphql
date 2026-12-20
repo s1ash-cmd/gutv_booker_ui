@@ -3,6 +3,51 @@ schema {
   mutation: Mutation
 }
 
+type AdminDashboardBooking {
+  id: Int!
+  reason: String!
+  startTime: DateTime!
+  endTime: DateTime!
+  status: BookingStatus!
+  equipmentCount: Int!
+  hasWarnings: Boolean!
+  userName: String!
+  login: String!
+  userRole: UserRole!
+  userAvatarSeed: String
+  userAvatarUrl: String
+}
+
+type AdminDashboardFeedback {
+  id: Int!
+  kind: FeedbackKind!
+  subject: String!
+  status: FeedbackStatus!
+  createdAt: DateTime!
+  authorName: String!
+  authorLogin: String!
+}
+
+type AdminDashboardSummary {
+  generatedAt: DateTime!
+  pendingBookingsCount: Int!
+  overdueBookingsCount: Int!
+  activeBookingsCount: Int!
+  todayPickupsCount: Int!
+  todayReturnsCount: Int!
+  newFeedbackCount: Int!
+  inProgressFeedbackCount: Int!
+  equipmentModelsCount: Int!
+  equipmentUnitsCount: Int!
+  inoperableUnitsCount: Int!
+  totalUsersCount: Int!
+  bannedUsersCount: Int!
+  pendingBookings: [AdminDashboardBooking!]!
+  overdueBookings: [AdminDashboardBooking!]!
+  todaySchedule: [AdminDashboardBooking!]!
+  openFeedback: [AdminDashboardFeedback!]!
+}
+
 type Announcement {
   id: Int!
   title: String!
@@ -369,6 +414,7 @@ type Query {
   myFeedback(id: Int!): FeedbackItem! @authorize @cost(weight: "10")
   adminFeedback(id: Int!): FeedbackItem! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
   feedbackPhoto(id: Int!): String! @authorize @cost(weight: "10")
+  adminDashboardSummary: AdminDashboardSummary! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
 }
 
 type TelegramLinkPayload {

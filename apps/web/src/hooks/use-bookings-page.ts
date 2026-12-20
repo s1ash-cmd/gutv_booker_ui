@@ -5,14 +5,14 @@ import { type BookingPage, bookingApi } from "@/lib/bookingApi";
 
 export function useBookingsPage(
   scope: "all" | "my",
-  config?: { splitPending?: boolean },
+  config?: { splitPending?: boolean; initialStatus?: string },
 ) {
   const splitPending = config?.splitPending === true;
   const [searchQuery, setSearchQuery] = useState("");
   const [filters, setFilters] = useState({
     page: 1,
     search: "",
-    status: "all",
+    status: config?.initialStatus ?? "all",
     oldestFirst: false,
   });
   const [result, setResult] = useState<BookingPage>({

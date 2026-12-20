@@ -39,10 +39,16 @@ const filters = [
   ["CLOSED", "Закрытые"],
 ] as const;
 
-export function AdminFeedback({ initialId }: { initialId?: number }) {
+export function AdminFeedback({
+  initialId,
+  initialStatus,
+}: {
+  initialId?: number;
+  initialStatus?: FeedbackStatus;
+}) {
   const [selectedId, setSelectedId] = useState(initialId);
   const [statusFilter, setStatusFilter] = useState<"all" | FeedbackStatus>(
-    "all",
+    initialStatus ?? "all",
   );
   const [kindFilter, setKindFilter] = useState<"all" | FeedbackKind>("all");
   const [search, setSearch] = useState("");

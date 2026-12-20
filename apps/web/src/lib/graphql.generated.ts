@@ -26,6 +26,15 @@ export type EqCategory =
   | 'Filters'
   | 'Other';
 
+export type FeedbackKind =
+  | 'PROBLEM'
+  | 'SUGGESTION';
+
+export type FeedbackStatus =
+  | 'NEW'
+  | 'IN_PROGRESS'
+  | 'CLOSED';
+
 export type UserRole =
   | 'User'
   | 'Osnova'
@@ -122,6 +131,13 @@ export type EquipmentRecommendationsQueryVariables = Exact<{ [key: string]: neve
 
 export type EquipmentRecommendationsQuery = { equipmentCatalog: Array<{ id: number, name: string, category: EqCategory, access: EqAccess, attributesJson: string, itemsCount: number }> };
 
+export type AdminDashboardBookingFieldsFragment = { id: number, reason: string, startTime: string, endTime: string, status: BookingStatus, equipmentCount: number, hasWarnings: boolean, userName: string, login: string, userRole: UserRole, userAvatarSeed: string | null, userAvatarUrl: string | null };
+
+export type AdminDashboardSummaryQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type AdminDashboardSummaryQuery = { adminDashboardSummary: { generatedAt: string, pendingBookingsCount: number, overdueBookingsCount: number, activeBookingsCount: number, todayPickupsCount: number, todayReturnsCount: number, newFeedbackCount: number, inProgressFeedbackCount: number, equipmentModelsCount: number, equipmentUnitsCount: number, inoperableUnitsCount: number, totalUsersCount: number, bannedUsersCount: number, pendingBookings: Array<{ id: number, reason: string, startTime: string, endTime: string, status: BookingStatus, equipmentCount: number, hasWarnings: boolean, userName: string, login: string, userRole: UserRole, userAvatarSeed: string | null, userAvatarUrl: string | null }>, overdueBookings: Array<{ id: number, reason: string, startTime: string, endTime: string, status: BookingStatus, equipmentCount: number, hasWarnings: boolean, userName: string, login: string, userRole: UserRole, userAvatarSeed: string | null, userAvatarUrl: string | null }>, todaySchedule: Array<{ id: number, reason: string, startTime: string, endTime: string, status: BookingStatus, equipmentCount: number, hasWarnings: boolean, userName: string, login: string, userRole: UserRole, userAvatarSeed: string | null, userAvatarUrl: string | null }>, openFeedback: Array<{ id: number, kind: FeedbackKind, subject: string, status: FeedbackStatus, createdAt: string, authorName: string, authorLogin: string }> } };
+
 export const EquipmentCatalogDocument = "query EquipmentCatalog($onlyMine: Boolean!) {\n  equipmentCatalog(onlyMine: $onlyMine) {\n    id\n    name\n    description\n    category\n    access\n    attributesJson\n    itemsCount\n  }\n}";
 
 export const EquipmentInventoryCountsDocument = "query EquipmentInventoryCounts {\n  equipmentCatalog(onlyMine: false) {\n    id\n    itemsCount\n  }\n}";
@@ -143,5 +159,7 @@ export const BookingByIdDocument = "fragment BookingDetails on Booking {\n  id\n
 export const EquipmentDetailsDocument = "query EquipmentDetails($id: Int!) {\n  equipmentModelById(id: $id) {\n    id\n    name\n    description\n    category\n    access\n    attributesJson\n    photos {\n      id\n      url\n      order\n    }\n  }\n  equipmentItemsByModel(modelId: $id) {\n    id\n    inventoryNumber\n    operable\n  }\n}";
 
 export const EquipmentRecommendationsDocument = "query EquipmentRecommendations {\n  equipmentCatalog(onlyMine: false) {\n    id\n    name\n    category\n    access\n    attributesJson\n    itemsCount\n  }\n}";
+
+export const AdminDashboardSummaryDocument = "fragment AdminDashboardBookingFields on AdminDashboardBooking {\n  id\n  reason\n  startTime\n  endTime\n  status\n  equipmentCount\n  hasWarnings\n  userName\n  login\n  userRole\n  userAvatarSeed\n  userAvatarUrl\n}\n\nquery AdminDashboardSummary {\n  adminDashboardSummary {\n    generatedAt\n    pendingBookingsCount\n    overdueBookingsCount\n    activeBookingsCount\n    todayPickupsCount\n    todayReturnsCount\n    newFeedbackCount\n    inProgressFeedbackCount\n    equipmentModelsCount\n    equipmentUnitsCount\n    inoperableUnitsCount\n    totalUsersCount\n    bannedUsersCount\n    pendingBookings {\n      ...AdminDashboardBookingFields\n    }\n    overdueBookings {\n      ...AdminDashboardBookingFields\n    }\n    todaySchedule {\n      ...AdminDashboardBookingFields\n    }\n    openFeedback {\n      id\n      kind\n      subject\n      status\n      createdAt\n      authorName\n      authorLogin\n    }\n  }\n}";
 
 export const BookingDetailsFields = "\n  id\n  revision\n  reason\n  creationTime\n  startTime\n  endTime\n  status\n  warningsJson\n  comment\n  adminComment\n  user {\n    id\n    name\n    login\n    role\n    avatarSeed\n    avatarUrl\n    telegramUsername\n  }\n  bookingItems {\n    id\n    eqItemId\n    startDate\n    endDate\n    isReturned\n    isExplicitlySelected\n    eqItem {\n      inventoryNumber\n      eqModel {\n        id\n        name\n        category\n      }\n    }\n  }\n";

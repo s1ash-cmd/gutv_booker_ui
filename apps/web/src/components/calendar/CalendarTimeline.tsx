@@ -1,22 +1,8 @@
 "use client";
 
-import {
-  addDays,
-  addWeeks,
-  format,
-  isSameDay,
-  startOfDay,
-  startOfWeek,
-} from "date-fns";
+import { addDays, addWeeks, format, startOfDay, startOfWeek } from "date-fns";
 import { ru } from "date-fns/locale";
-import {
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  Filter,
-  Search,
-} from "lucide-react";
-import Link from "next/link";
+import { ChevronLeft, ChevronRight, Filter, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { BookingCalendarItemDto } from "@/app/models/booking/booking";
@@ -25,7 +11,6 @@ import {
   type CalendarUnit,
   EquipmentWeek,
   formatBookingPeriod,
-  overlapsDay,
 } from "@/components/calendar/EquipmentWeek";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { Button } from "@/components/ui/button";
@@ -50,13 +35,6 @@ import { bookingApi } from "@/lib/bookingApi";
 import { studioDayBoundsMs } from "@/lib/dateFormat";
 import { equipmentApi } from "@/lib/equipmentApi";
 import { getErrorMessage } from "@/lib/userFacingMessages";
-import { cn } from "@/lib/utils";
-
-const variants = [
-  { id: "new", label: "Таймлайн" },
-  { id: "2", label: "Плотная сетка" },
-  { id: "3", label: "По дням" },
-] as const;
 
 const categories: Record<string, string> = {
   Camera: "Камеры",
@@ -73,17 +51,12 @@ const categories: Record<string, string> = {
 
 const weekStart = (day: Date) => startOfWeek(day, { weekStartsOn: 1 });
 
-export function CalendarPrototype({
-  variant,
-}: {
-  variant: (typeof variants)[number]["id"];
-}) {
+export function CalendarTimeline() {
   const router = useRouter();
   const { isAuth, isLoading } = useAuth();
   const [day, setDay] = useState(() => startOfDay(new Date()));
   const bookingDetails = useRef<HTMLElement>(null);
-  const timeline = variant === "new";
-  const showMobileDetails = useIsMobile() && timeline;
+  const showMobileDetails = useIsMobile();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const [onlyBooked, setOnlyBooked] = useState(false);
@@ -97,6 +70,7 @@ export function CalendarPrototype({
   const [weekLoading, setWeekLoading] = useState(false);
   const [bookingsReloadKey, setBookingsReloadKey] = useState(0);
   const [inventoryReloadKey, setInventoryReloadKey] = useState(0);
+
   const start = weekStart(day);
   const days = Array.from({ length: 7 }, (_, index) => addDays(start, index));
   const startIso = new Date(studioDayBoundsMs(start).startMs).toISOString();
@@ -108,7 +82,6 @@ export function CalendarPrototype({
     start.getMonth() === last.getMonth()
       ? `${format(start, "d")}–${format(last, "d MMMM", { locale: ru })}`
       : `${format(start, "d MMM", { locale: ru })} — ${format(last, "d MMM", { locale: ru })}`;
-  const showEquipment = variant !== "3";
 
   useEffect(() => {
     if (!isLoading && !isAuth) router.replace("/login");
@@ -142,7 +115,7 @@ export function CalendarPrototype({
   }, [isAuth, startIso, endIso, bookingsReloadKey]);
 
   useEffect(() => {
-    if (!isAuth || !showEquipment) return;
+    if (!isAuth) return;
     void inventoryReloadKey;
     let active = true;
     setInventoryError(null);
@@ -169,7 +142,7 @@ export function CalendarPrototype({
     return () => {
       active = false;
     };
-  }, [isAuth, showEquipment, inventoryReloadKey]);
+  }, [isAuth, inventoryReloadKey]);
 
   const normalized = query.trim().toLocaleLowerCase("ru");
   const matches = (value: string) =>
@@ -208,17 +181,15 @@ export function CalendarPrototype({
       (unit) =>
         (!category || unit.category === category) &&
         (matchingInventory.has(unit.inventoryNumber) ||
-          ((!timeline || !onlyBooked) &&
+          (!onlyBooked &&
             matches(`${unit.modelName} ${unit.inventoryNumber}`))),
     )
     .sort(
       (a, b) =>
-        (timeline
-          ? (categories[a.category] ?? a.category).localeCompare(
-              categories[b.category] ?? b.category,
-              "ru",
-            )
-          : 0) ||
+        (categories[a.category] ?? a.category).localeCompare(
+          categories[b.category] ?? b.category,
+          "ru",
+        ) ||
         a.inventoryNumber.localeCompare(b.inventoryNumber, "ru", {
           numeric: true,
         }),
@@ -231,13 +202,12 @@ export function CalendarPrototype({
       booking.id === selectedId &&
       booking.equipment.some((item) => visibleOnGrid.has(item.inventoryNumber)),
   );
-  const agenda = filtered.filter((booking) => overlapsDay(booking, day));
-  const error = bookingError ?? (showEquipment ? inventoryError : null);
+  const error = bookingError ?? inventoryError;
   const loading =
     weekLoading ||
     (loadedWeek === null && !bookingError) ||
-    (showEquipment && !inventoryReady && !inventoryError);
-  const keepTimeline = timeline && loadedWeek !== null && inventoryReady;
+    (!inventoryReady && !inventoryError);
+  const keepTimeline = loadedWeek !== null && inventoryReady;
   const timelineDays =
     keepTimeline && loadedWeek !== startIso
       ? Array.from({ length: 7 }, (_, index) =>
@@ -247,17 +217,15 @@ export function CalendarPrototype({
 
   useEffect(() => {
     if (
-      timeline &&
       !showMobileDetails &&
       selected &&
       window.matchMedia("(max-width: 1023px)").matches
     ) {
       bookingDetails.current?.scrollIntoView({ block: "nearest" });
     }
-  }, [timeline, showMobileDetails, selected]);
+  }, [showMobileDetails, selected]);
 
   function changeDay(nextDay: Date) {
-    if (!timeline && !isSameDay(weekStart(nextDay), start)) setLoadedWeek(null);
     setDay(nextDay);
     setSelectedId(null);
   }
@@ -304,31 +272,6 @@ export function CalendarPrototype({
           </div>
         </div>
 
-        {!timeline && (
-          <nav
-            aria-label="Другие виды календаря"
-            className="flex flex-wrap gap-1"
-          >
-            {variants
-              .filter((view) => view.id !== "new")
-              .map((view) => (
-                <Button
-                  key={view.id}
-                  asChild
-                  size="sm"
-                  variant={view.id === variant ? "default" : "ghost"}
-                >
-                  <Link
-                    href={`/calendar/${view.id}`}
-                    aria-current={view.id === variant ? "page" : undefined}
-                  >
-                    {view.label}
-                  </Link>
-                </Button>
-              ))}
-          </nav>
-        )}
-
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card/50 p-3 backdrop-blur md:p-4">
           <div className="relative min-w-0 basis-full md:flex-1 md:basis-auto">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -340,48 +283,39 @@ export function CalendarPrototype({
               className="pl-9"
             />
           </div>
-          {showEquipment && (
-            <Select
-              value={category || "all"}
-              onValueChange={(value) =>
-                setCategory(value === "all" ? "" : value)
-              }
+          <Select
+            value={category || "all"}
+            onValueChange={(value) => setCategory(value === "all" ? "" : value)}
+          >
+            <SelectTrigger
+              aria-label="Категория техники"
+              className="min-w-0 flex-1 md:w-[250px] md:flex-none"
             >
-              <SelectTrigger
-                aria-label="Категория техники"
-                className={cn(
-                  "min-w-0 flex-1 md:w-[250px] md:flex-none",
-                  !timeline && "basis-full md:basis-auto",
-                )}
-              >
-                <Filter className="size-4" />
-                <span className="min-w-0 flex-1 truncate text-left">
-                  <SelectValue placeholder="Категория" />
-                </span>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Все категории</SelectItem>
-                {Object.entries(categories).map(([key, label]) => (
-                  <SelectItem key={key} value={key}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          {timeline && (
-            <label
-              htmlFor="calendar-only-booked"
-              className="flex min-h-9 shrink-0 cursor-pointer items-center gap-2 text-xs font-medium md:px-2 md:text-sm"
-            >
-              <Checkbox
-                id="calendar-only-booked"
-                checked={onlyBooked}
-                onCheckedChange={(checked) => setOnlyBooked(checked === true)}
-              />
-              Только с бронями
-            </label>
-          )}
+              <Filter className="size-4" />
+              <span className="min-w-0 flex-1 truncate text-left">
+                <SelectValue placeholder="Категория" />
+              </span>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все категории</SelectItem>
+              {Object.entries(categories).map(([key, label]) => (
+                <SelectItem key={key} value={key}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <label
+            htmlFor="calendar-only-booked"
+            className="flex min-h-9 shrink-0 cursor-pointer items-center gap-2 text-xs font-medium md:px-2 md:text-sm"
+          >
+            <Checkbox
+              id="calendar-only-booked"
+              checked={onlyBooked}
+              onCheckedChange={(checked) => setOnlyBooked(checked === true)}
+            />
+            Только с бронями
+          </label>
         </div>
 
         {error && keepTimeline && (
@@ -405,7 +339,7 @@ export function CalendarPrototype({
           <output className="block py-12 text-center text-muted-foreground">
             Загружаем...
           </output>
-        ) : showEquipment ? (
+        ) : (
           <>
             <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
@@ -424,38 +358,25 @@ export function CalendarPrototype({
                 <output>Загружаем неделю…</output>
               )}
             </div>
-            {timeline && (
-              <p className="text-xs text-muted-foreground md:hidden">
-                Нажмите на полосу, чтобы открыть бронь.
-              </p>
-            )}
-            <div
-              className={cn(
-                "grid items-start gap-5",
-                (timeline || selected) && "lg:grid-cols-[minmax(0,1fr)_320px]",
-              )}
-            >
-              {timeline || visibleUnits.length ? (
-                <EquipmentWeek
-                  days={timelineDays}
-                  busy={keepTimeline && loading}
-                  emptyMessage={
-                    onlyBooked
-                      ? "На этой неделе нет броней для выбранной техники."
-                      : "Техника не найдена."
-                  }
-                  units={visibleUnits}
-                  bookings={filtered}
-                  compact={!timeline}
-                  categoryLabels={categories}
-                  selectedId={selected?.id ?? null}
-                  onSelect={setSelectedId}
-                />
-              ) : (
-                <p className="py-12 text-center text-muted-foreground">
-                  Техника не найдена.
-                </p>
-              )}
+            <p className="text-xs text-muted-foreground md:hidden">
+              Нажмите на полосу, чтобы открыть бронь.
+            </p>
+            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+              <EquipmentWeek
+                days={timelineDays}
+                busy={keepTimeline && loading}
+                emptyMessage={
+                  onlyBooked
+                    ? "На этой неделе нет броней для выбранной техники."
+                    : "Техника не найдена."
+                }
+                units={visibleUnits}
+                bookings={filtered}
+                compact={false}
+                categoryLabels={categories}
+                selectedId={selected?.id ?? null}
+                onSelect={setSelectedId}
+              />
               {selected && !showMobileDetails && (
                 <aside
                   ref={bookingDetails}
@@ -504,7 +425,7 @@ export function CalendarPrototype({
                   </SheetContent>
                 </Sheet>
               )}
-              {timeline && !selected && (
+              {!selected && (
                 <aside className="hidden rounded-xl border border-border bg-card p-4 lg:block">
                   <h2 className="font-semibold">Детали брони</h2>
                   <p className="mt-2 text-sm text-muted-foreground">
@@ -515,52 +436,6 @@ export function CalendarPrototype({
               )}
             </div>
           </>
-        ) : (
-          <section className="overflow-hidden rounded-xl border border-border bg-card">
-            <div className="grid grid-cols-7 border-b bg-muted/40">
-              {days.map((date) => (
-                <button
-                  key={date.toISOString()}
-                  type="button"
-                  onClick={() => changeDay(date)}
-                  aria-pressed={isSameDay(day, date)}
-                  className={cn(
-                    "border-r px-1 py-2 text-xs last:border-r-0 hover:bg-secondary",
-                    isSameDay(day, date) &&
-                      "bg-primary/10 ring-1 ring-inset ring-primary",
-                  )}
-                >
-                  <span className="block capitalize text-muted-foreground">
-                    {format(date, "EEEEEE", { locale: ru })}
-                  </span>
-                  <span className="text-sm font-semibold">
-                    {format(date, "d")}
-                  </span>
-                </button>
-              ))}
-            </div>
-            <div className="space-y-4 p-4">
-              <h2 className="flex items-center gap-2 font-semibold">
-                <CalendarDays className="size-5 text-primary" />
-                {format(day, "d MMMM yyyy", { locale: ru })}
-              </h2>
-              {agenda.length ? (
-                <div className="grid items-start gap-3 md:grid-cols-2">
-                  {agenda.map((booking) => (
-                    <CalendarBookingCard
-                      key={booking.id}
-                      booking={booking}
-                      period={formatBookingPeriod(booking)}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <p className="py-8 text-center text-sm text-muted-foreground">
-                  На этот день ничего не забронировано.
-                </p>
-              )}
-            </div>
-          </section>
         )}
       </div>
     </main>

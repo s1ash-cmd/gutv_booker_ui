@@ -408,7 +408,13 @@ function usePendingBookings(enabled: boolean) {
   return { data, error, reload: load };
 }
 
-export function BookingsList({ scope }: { scope: "all" | "my" }) {
+export function BookingsList({
+  scope,
+  initialStatus,
+}: {
+  scope: "all" | "my";
+  initialStatus?: string;
+}) {
   const isAdminView = scope === "all";
   const {
     items,
@@ -426,7 +432,7 @@ export function BookingsList({ scope }: { scope: "all" | "my" }) {
     setPage,
     clearFilters,
     loadBookings,
-  } = useBookingsPage(scope, { splitPending: isAdminView });
+  } = useBookingsPage(scope, { splitPending: isAdminView, initialStatus });
   const pending = usePendingBookings(isAdminView);
 
   // The pending queue is shown separately above the unfiltered admin list;
