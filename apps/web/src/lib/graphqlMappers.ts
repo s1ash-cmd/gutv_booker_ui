@@ -6,6 +6,7 @@ import {
   EquipmentAccess,
   EquipmentCategory,
 } from "@/app/models/equipment/equipment";
+import type { BookingDetailsFragment as GraphqlBooking } from "./graphql.generated";
 
 export type GraphqlEquipmentModel = {
   id: number;
@@ -27,43 +28,8 @@ export type GraphqlEquipmentItem = {
   } | null;
 };
 
-export type GraphqlBooking = {
-  id: number;
-  revision: number;
-  reason: string;
-  creationTime: string;
-  startTime: string;
-  endTime: string;
-  status: string;
-  warningsJson?: string | null;
-  comment?: string | null;
-  adminComment?: string | null;
-  user: {
-    id?: number;
-    name: string;
-    login: string;
-    role?: string;
-    avatarSeed?: string | null;
-    avatarUrl?: string | null;
-    telegramUsername?: string | null;
-  };
-  bookingItems: Array<{
-    id: number;
-    eqItemId: number;
-    startDate: string;
-    endDate: string;
-    isReturned: boolean;
-    isExplicitlySelected: boolean;
-    eqItem: {
-      inventoryNumber: string;
-      eqModel: {
-        id: number;
-        name: string;
-        category: keyof typeof EquipmentCategory | number | string;
-      };
-    };
-  }>;
-};
+export type { BookingDetailsFragment as GraphqlBooking } from "./graphql.generated";
+export { BookingDetailsFields as bookingFields } from "./graphql.generated";
 
 const categoryMap: Record<string, EquipmentCategory> = {
   Camera: EquipmentCategory.Camera,
@@ -84,7 +50,9 @@ const accessMap: Record<string, EquipmentAccess> = {
   Ronin: EquipmentAccess.Ronin,
 };
 
-function parseJsonObject(value?: string | null): Record<string, unknown> {
+export function parseJsonObject(
+  value?: string | null,
+): Record<string, unknown> {
   if (!value) {
     return {};
   }
@@ -185,44 +153,6 @@ export function mapBooking(booking: GraphqlBooking): BookingResponseDto {
     adminComment: booking.adminComment?.trim() ? booking.adminComment : null,
   };
 }
-
-export const bookingFields = `
-  id
-  revision
-  reason
-  creationTime
-  startTime
-  endTime
-  status
-  warningsJson
-  comment
-  adminComment
-  user {
-    id
-    name
-    login
-    role
-    avatarSeed
-    avatarUrl
-    telegramUsername
-  }
-  bookingItems {
-    id
-    eqItemId
-    startDate
-    endDate
-    isReturned
-    isExplicitlySelected
-    eqItem {
-      inventoryNumber
-      eqModel {
-        id
-        name
-        category
-      }
-    }
-  }
-`;
 
 export const equipmentModelFields = `
   id

@@ -115,7 +115,6 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
   const from = readFrom(useSearchParams().get("from"));
 
   const { user } = useAuth();
-  const booking = useEquipmentBooking();
   const isAdmin = user?.role === "Admin";
 
   const {
@@ -128,6 +127,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
     loading,
     error,
   } = useEquipmentDetails(modelId);
+  const booking = useEquipmentBooking(allModels);
   const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
   const [creatingItem, setCreatingItem] = useState(false);
   const [adminError, setAdminError] = useState<string | null>(null);
@@ -312,7 +312,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
       setModel((current) => ({ ...updatedModel, photos: current?.photos }));
       setAllModels((prevModels) =>
         prevModels.map((item) =>
-          item.id === updatedModel.id ? updatedModel : item,
+          item.id === updatedModel.id ? { ...item, ...updatedModel } : item,
         ),
       );
       setShowEditDialog(false);

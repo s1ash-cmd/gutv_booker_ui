@@ -3,7 +3,7 @@
 import { Filter, Search, ShoppingCart, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   type EqModelResponseDto,
   EquipmentAccess,
@@ -26,7 +26,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
 import { useCatalogAvailability } from "@/hooks/use-catalog-availability";
 import { useEquipmentBooking } from "@/hooks/use-equipment-booking";
-import { equipmentApi } from "@/lib/equipmentApi";
+import { type CatalogModel, equipmentApi } from "@/lib/equipmentApi";
 import {
   equipmentAccessNames as accessNames,
   equipmentCategoryNames as categoryNames,
@@ -46,21 +46,6 @@ function stripMarkdownPreview(text: string): string {
     .trim();
 }
 
-function isNotFoundError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message.toLowerCase() : "";
-  const status =
-    typeof error === "object" && error !== null && "status" in error
-      ? error.status
-      : undefined;
-
-  return (
-    message.includes("не найдено") ||
-    message.includes("не найден") ||
-    status === 404 ||
-    message.includes("not found")
-  );
-}
-
 function sortModelsByName(
   models: EqModelResponseDto[],
   sortOrder: "nameAsc" | "nameDesc",
@@ -76,8 +61,8 @@ function sortModelsByName(
 
 export default function HomePage() {
   const router = useRouter();
-  const booking = useEquipmentBooking();
-  const [models, setModels] = useState<EqModelResponseDto[]>([]);
+  const [catalog, setCatalog] = useState<CatalogModel[]>([]);
+  const booking = useEquipmentBooking(catalog);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -86,7 +71,7 @@ export default function HomePage() {
   const [onlyAvailableOverride, setOnlyAvailableOverride] = useState<
     boolean | null
   >(null);
-  const requestIdRef = useRef(0);
+  const [reload, setReload] = useState(0);
   const { user, isAuth, isLoading: isAuthLoading } = useAuth();
   const {
     cart,
@@ -109,104 +94,45 @@ export default function HomePage() {
   const onlyAvailable =
     isAuth && canUseBooking ? (onlyAvailableOverride ?? true) : false;
 
-  const loadModels = useCallback(
-    async (query: string, requestId: number) => {
-      try {
-        setLoading(true);
-        setError(null);
-        let data: EqModelResponseDto[] = [];
-
-        if (onlyAvailable && !query && selectedCategory === "all") {
-          try {
-            data = await equipmentApi.available_models_to_me();
-          } catch (availabilityError: unknown) {
-            if (!isNotFoundError(availabilityError)) {
-              throw availabilityError;
-            }
-            data = [];
-          }
-        } else {
-          const fetchBase = async () => {
-            try {
-              if (query) {
-                return await equipmentApi.get_model_by_name(query);
-              }
-              if (selectedCategory !== "all") {
-                return await equipmentApi.get_model_by_category(
-                  parseInt(selectedCategory, 10) as EquipmentCategory,
-                );
-              }
-              return await equipmentApi.get_model_summaries();
-            } catch (apiError: unknown) {
-              if (isNotFoundError(apiError)) return [];
-              throw apiError;
-            }
-          };
-
-          if (onlyAvailable) {
-            const fetchAvailable = async () => {
-              try {
-                return await equipmentApi.available_models_to_me();
-              } catch (availabilityError: unknown) {
-                if (isNotFoundError(availabilityError)) return [];
-                throw availabilityError;
-              }
-            };
-            const [baseData, available] = await Promise.all([
-              fetchBase(),
-              fetchAvailable(),
-            ]);
-            const availableIds = new Set(available.map((item) => item.id));
-            data = baseData.filter((item) => availableIds.has(item.id));
-          } else {
-            data = await fetchBase();
-          }
-        }
-
-        if (query && selectedCategory !== "all") {
-          const category = parseInt(selectedCategory, 10);
-          data = data.filter((item) => item.category === category);
-        }
-
-        if (requestId === requestIdRef.current) {
-          setModels(data);
-        }
-      } catch (err: unknown) {
-        console.error("Ошибка загрузки оборудования:", err);
-        if (requestId === requestIdRef.current) {
-          setError(
-            getErrorMessage(
-              err,
-              query
-                ? "Ошибка при поиске. Попробуйте еще раз."
-                : "Не удалось загрузить оборудование. Попробуйте позже.",
-            ),
-          );
-          setModels([]);
-        }
-      } finally {
-        if (requestId === requestIdRef.current) {
-          setLoading(false);
-        }
-      }
-    },
-    [onlyAvailable, selectedCategory],
-  );
-
+  // The endpoint returns the full catalog for this access scope. Search and category are local.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refetch on retry or a change of account or role.
   useEffect(() => {
-    if (isAuthLoading) {
-      return;
-    }
-
-    const query = searchQuery.trim();
-    const requestId = ++requestIdRef.current;
-    const timer = window.setTimeout(
-      () => void loadModels(query, requestId),
-      query ? 500 : 0,
+    if (isAuthLoading) return;
+    let active = true;
+    setLoading(true);
+    setError(null);
+    equipmentApi.get_catalog(onlyAvailable).then(
+      (data) => {
+        if (!active) return;
+        setCatalog(data);
+        setLoading(false);
+      },
+      (err: unknown) => {
+        if (!active) return;
+        setCatalog([]);
+        setError(
+          getErrorMessage(
+            err,
+            "Не удалось загрузить оборудование. Попробуйте позже.",
+          ),
+        );
+        setLoading(false);
+      },
     );
+    return () => {
+      active = false;
+    };
+  }, [isAuthLoading, onlyAvailable, user?.id, user?.role, reload]);
 
-    return () => window.clearTimeout(timer);
-  }, [isAuthLoading, loadModels, searchQuery]);
+  const models = useMemo(() => {
+    const needle = searchQuery.trim().toLowerCase();
+    return catalog.filter(
+      (model) =>
+        (selectedCategory === "all" ||
+          model.category === Number(selectedCategory)) &&
+        (!needle || model.name.toLowerCase().includes(needle)),
+    );
+  }, [catalog, searchQuery, selectedCategory]);
 
   function clearFilters() {
     setSearchQuery("");
@@ -214,7 +140,6 @@ export default function HomePage() {
     setOnlyAvailableOverride(false);
     setOnlyFree(false);
     setSortOrder("nameAsc");
-    setError(null);
   }
 
   function getCartQuantity(modelId: number): number {
@@ -411,11 +336,7 @@ export default function HomePage() {
         {error && (
           <ErrorMessage
             message={error}
-            onRetry={() => {
-              setError(null);
-              const requestId = ++requestIdRef.current;
-              void loadModels(searchQuery.trim(), requestId);
-            }}
+            onRetry={() => setReload((value) => value + 1)}
           />
         )}
 

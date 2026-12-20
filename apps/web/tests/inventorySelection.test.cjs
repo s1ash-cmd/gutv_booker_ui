@@ -598,6 +598,7 @@ test("failed selection save keeps the picker open and preserves the draft", asyn
 
 function bookingEnvironment({
   counts = { 1: 1 },
+  catalog,
   cart = {},
   user = { id: 1, role: "User" },
   draft = { startTime: "", endTime: "" },
@@ -611,6 +612,7 @@ function bookingEnvironment({
   const routes = [];
   const module = { exports: {} };
   const countRequest = deferred();
+  let countRequests = 0;
   let actor = user;
   vm.runInNewContext(
     readFileSync(path.join(compiled, "hooks/use-equipment-booking.js"), "utf8"),
@@ -653,7 +655,12 @@ function bookingEnvironment({
           return { getErrorMessage: (error) => error.message };
         if (name === "@/lib/equipmentApi")
           return {
-            equipmentApi: { get_inventory_counts: () => countRequest.promise },
+            equipmentApi: {
+              get_inventory_counts: () => {
+                countRequests++;
+                return countRequest.promise;
+              },
+            },
           };
         if (name === "@/lib/cartApi")
           return {
@@ -669,9 +676,12 @@ function bookingEnvironment({
       },
     },
   );
-  harness.mount(() => module.exports.useEquipmentBooking());
+  harness.mount(() => module.exports.useEquipmentBooking(catalog));
   countRequest.resolve(counts);
   return {
+    get countRequests() {
+      return countRequests;
+    },
     harness,
     requests,
     saves,
@@ -700,6 +710,21 @@ function bookingEnvironment({
     },
   };
 }
+
+test("catalog counts select the right booking action without another inventory request", async () => {
+  const env = bookingEnvironment({
+    catalog: [
+      { id: 1, itemsCount: 2 },
+      { id: 2, itemsCount: 1 },
+    ],
+  });
+  await env.ready();
+  assert.equal(env.countRequests, 0);
+  assert.equal(env.view.getLabel(1), "Выбрать экземпляр");
+  assert.equal(env.view.getLabel(2), "В бронь");
+  await env.click();
+  assert.equal(env.view.pickerModel.id, 1);
+});
 
 test("one inventory number offers quick booking and saves its explicit ID without a picker", async () => {
   const env = bookingEnvironment();

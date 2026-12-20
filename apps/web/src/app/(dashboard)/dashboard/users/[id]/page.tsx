@@ -4,7 +4,6 @@ import { Ban, Crown, KeyRound, Shield } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import type { BookingResponseDto } from "@/app/models/booking/booking";
 import type { UserResponseDto } from "@/app/models/user/user";
 import { AdminOnly } from "@/components/AdminOnly";
 import { BookingPagination } from "@/components/BookingPagination";
@@ -31,7 +30,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { backLabelFor, goBack, readFrom } from "@/lib/backLink";
-import { type BookingPage, bookingApi } from "@/lib/bookingApi";
+import { bookingApi, type UserBookingPage } from "@/lib/bookingApi";
 import {
   bookingStatusColors,
   bookingStatusNames,
@@ -333,7 +332,11 @@ function UserManagement({
   );
 }
 
-function BookingRow({ booking }: { booking: BookingResponseDto }) {
+function BookingRow({
+  booking,
+}: {
+  booking: UserBookingPage["items"][number];
+}) {
   return (
     <ProfileLinkRow
       href={`/dashboard/bookings/${booking.id}`}
@@ -358,7 +361,7 @@ function BookingRow({ booking }: { booking: BookingResponseDto }) {
 
 function UserBookings({ userId }: { userId: number }) {
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<BookingPage | null>(null);
+  const [data, setData] = useState<UserBookingPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);

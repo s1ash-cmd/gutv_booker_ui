@@ -1,0 +1,665 @@
+schema {
+  query: Query
+  mutation: Mutation
+}
+
+type Announcement {
+  id: Int!
+  title: String!
+  body: String!
+  photoUrl: String
+  authorName: String!
+  createdAt: DateTime!
+}
+
+type AuthPayload {
+  user: User!
+  accessToken: String!
+  refreshToken: String
+}
+
+type Booking {
+  id: Int!
+  revision: Int!
+  userId: Int!
+  user: User!
+  reason: String!
+  creationTime: DateTime!
+  status: BookingStatus!
+  startTime: DateTime!
+  endTime: DateTime!
+  warningsJson: String!
+  comment: String
+  adminComment: String
+  bookingItems: [BookingItem!]!
+}
+
+type BookingChangePayload {
+  revision: Int!
+  actorName: String!
+  changedAt: DateTime!
+  added: [BookingEquipmentSnapshot!]!
+  removed: [BookingEquipmentSnapshot!]!
+  fields: [BookingFieldChange!]!
+}
+
+type BookingEquipmentChangePayload {
+  revision: Int!
+  actorName: String!
+  changedAt: DateTime!
+  added: [BookingEquipmentSnapshot!]!
+  removed: [BookingEquipmentSnapshot!]!
+}
+
+type BookingEquipmentSnapshot {
+  eqItemId: Int!
+  modelName: String!
+  inventoryNumber: String!
+}
+
+type BookingFieldChange {
+  field: BookingHistoryField!
+  before: String
+  after: String
+}
+
+type BookingItem {
+  id: Int!
+  bookingId: Int!
+  eqItemId: Int!
+  eqItem: EqItem!
+  startDate: DateTime!
+  endDate: DateTime!
+  isReturned: Boolean!
+  isExplicitlySelected: Boolean!
+}
+
+type BookingPagePayload {
+  items: [Booking!]!
+  totalCount: Int!
+  page: Int!
+  pageSize: Int!
+}
+
+type BookingSummary {
+  id: Int!
+  revision: Int!
+  reason: String!
+  startTime: DateTime!
+  endTime: DateTime!
+  status: BookingStatus!
+  warningsJson: String!
+  comment: String
+  adminComment: String
+  equipmentCount: Int!
+  userName: String!
+  login: String!
+  userRole: UserRole!
+  userAvatarSeed: String
+  userAvatarUrl: String
+}
+
+type BookingSummaryPage {
+  items: [BookingSummary!]!
+  totalCount: Int!
+  page: Int!
+  pageSize: Int!
+}
+
+type CalendarBookingPayload {
+  id: Int!
+  userName: String!
+  telegramUsername: String
+  reason: String!
+  startTime: DateTime!
+  endTime: DateTime!
+  status: BookingStatus!
+  equipment: [CalendarEquipmentPayload!]!
+}
+
+type CalendarEquipmentPayload {
+  id: Int!
+  modelName: String!
+  inventoryNumber: String!
+}
+
+type Cart {
+  id: Int!
+  userId: Int!
+  reason: String!
+  startTime: DateTime
+  endTime: DateTime
+  comment: String
+  editingBookingId: Int
+  editingBookingRevision: Int
+  revision: Int!
+  updatedAt: DateTime!
+  items: [CartItem!]!
+}
+
+type CartEquipmentOption {
+  id: Int!
+  inventoryNumber: String!
+  operable: Boolean!
+  available: Boolean
+  archived: Boolean!
+}
+
+type CartItem {
+  id: Int!
+  cartId: Int!
+  eqModelId: Int!
+  eqModel: EqModel!
+  quantity: Int!
+  selectedItemIds: [Int!]!
+}
+
+type CartModelEquipmentOptions {
+  modelId: Int!
+  options: [CartEquipmentOption!]!
+}
+
+type EqItem {
+  id: Int!
+  eqModelId: Int!
+  eqModel: EqModel!
+  inventoryNumber: String!
+  operable: Boolean!
+}
+
+type EqModel {
+  id: Int!
+  name: String!
+  description: String!
+  category: EqCategory!
+  access: EqAccess!
+  attributesJson: String!
+  eqItems: [EqItem!]!
+  photos: [EqPhoto!]!
+}
+
+type EqModelWithItemsPayload {
+  id: Int!
+  name: String!
+  description: String!
+  category: EqCategory!
+  access: EqAccess!
+  attributesJson: String!
+  photos: [EqPhoto!]!
+  items: [EqItem!]!
+}
+
+type EqPhoto {
+  id: Int!
+  eqModelId: Int!
+  url: String!
+  order: Int!
+}
+
+type EquipmentAvailabilityCount {
+  modelId: Int!
+  count: Int!
+}
+
+type EquipmentCatalogEntry {
+  id: Int!
+  name: String!
+  description: String!
+  category: EqCategory!
+  access: EqAccess!
+  attributesJson: String!
+  itemsCount: Int!
+}
+
+type EquipmentUsageEntry {
+  id: Int!
+  reason: String!
+  status: BookingStatus!
+  userName: String!
+  login: String!
+  start: DateTime!
+  end: DateTime!
+  returned: Boolean!
+}
+
+type EquipmentUsagePage {
+  items: [EquipmentUsageEntry!]!
+  totalCount: Int!
+  page: Int!
+  pageSize: Int!
+}
+
+type FeedbackAuthor {
+  name: String!
+  login: String!
+  role: UserRole!
+  avatarSeed: String
+  avatarUrl: String
+}
+
+type FeedbackCounts {
+  new: Int!
+  inProgress: Int!
+  closed: Int!
+}
+
+type FeedbackItem {
+  id: Int!
+  kind: FeedbackKind!
+  subject: String!
+  message: String!
+  status: FeedbackStatus!
+  reply: String
+  createdAt: DateTime!
+  revision: Int!
+  author: FeedbackAuthor!
+  attachments: [FeedbackPhotoInfo!]!
+}
+
+type FeedbackPage {
+  items: [FeedbackItem!]!
+  nextCursor: Int
+  counts: FeedbackCounts
+}
+
+type FeedbackPhotoInfo {
+  id: Int!
+  name: String!
+}
+
+type Mutation {
+  register(input: RegisterInput!): AuthPayload! @cost(weight: "10")
+  login(input: LoginInput!): AuthPayload! @cost(weight: "10")
+  requestPasswordReset(login: String!): PasswordResetTicket! @cost(weight: "10")
+  resetPassword(token: String! newPassword: String!): Boolean! @cost(weight: "10")
+  changePassword(currentPassword: String! newPassword: String!): Boolean! @authorize @cost(weight: "10")
+  refreshToken(refreshToken: String): AuthPayload! @cost(weight: "10")
+  logout: Boolean! @authorize @cost(weight: "10")
+  revokeMySession(sessionId: UUID!): Boolean! @authorize @cost(weight: "10")
+  logoutAll: Boolean! @authorize @cost(weight: "10")
+  setUserRole(userId: Int! role: UserRole!): User! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  setUserBanned(userId: Int! banned: Boolean! reason: String): User! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  generateMyTelegramLinkCode: TelegramLinkPayload! @authorize @cost(weight: "10")
+  unlinkMyTelegram: Boolean! @authorize @cost(weight: "10")
+  uploadMyAvatar(imageBase64: String!): User! @authorize @cost(weight: "10")
+  removeMyAvatar: User! @authorize @cost(weight: "10")
+  regenerateMyAvatar: User! @authorize @cost(weight: "10")
+  uploadEquipmentPhoto(modelId: Int! imageBase64: String!): EqPhoto! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  deleteEquipmentPhoto(modelId: Int! photoId: Int!): Boolean! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  createEquipmentModel(input: CreateEqModelInput!): EqModel! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  updateEquipmentModel(id: Int! input: CreateEqModelInput!): EqModel! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  updateEquipmentModelProperties(id: Int! input: UpdateEqModelPropertiesInput!): EqModel! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  deleteEquipmentModel(id: Int!): Boolean! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  createEquipmentItem(equipmentModelId: Int!): EqItem! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  toggleEquipmentItemAvailability(id: Int!): EqItem! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  deleteEquipmentItem(id: Int!): Boolean! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  createBooking(input: CreateBookingInput!): Booking! @authorize @cost(weight: "10")
+  createBookingFromCart(expectedCartRevision: Int): Booking! @authorize @cost(weight: "10")
+  updateBookingFromCart(bookingId: Int! expectedRevision: Int expectedCartRevision: Int): Booking! @authorize @cost(weight: "10")
+  approveBooking(bookingId: Int! expectedRevision: Int! adminComment: String): Booking! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  rejectBooking(bookingId: Int! expectedRevision: Int! adminComment: String): Booking! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  completeBooking(id: Int! expectedRevision: Int!): Booking! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  deleteBooking(id: Int! expectedRevision: Int!): Boolean! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  cancelBooking(id: Int! expectedRevision: Int! adminComment: String): Booking! @authorize @cost(weight: "10")
+  setCartDetails(input: UpdateCartDetailsInput! expectedEditingBookingId: Int expectedEditingRevision: Int expectedCartRevision: Int): Cart! @authorize @cost(weight: "10")
+  addCartItem(eqModelId: Int! selectedItemId: Int quantity: Int @deprecated(reason: "Количество равно числу выбранных инвентарных номеров; аргумент игнорируется.") expectedEditingBookingId: Int expectedEditingRevision: Int expectedCartRevision: Int): Cart! @authorize @cost(weight: "10")
+  setCartItemSelection(eqModelId: Int! selectedItemIds: [Int!]! expectedEditingBookingId: Int expectedEditingRevision: Int expectedCartRevision: Int): Cart! @authorize @cost(weight: "10")
+  updateCartItemQuantity(eqModelId: Int! quantity: Int! expectedEditingBookingId: Int expectedEditingRevision: Int expectedCartRevision: Int): Cart! @authorize @cost(weight: "10")
+  removeCartItem(eqModelId: Int! expectedEditingBookingId: Int expectedEditingRevision: Int expectedCartRevision: Int): Cart! @authorize @cost(weight: "10")
+  clearCart(expectedEditingBookingId: Int expectedEditingRevision: Int expectedCartRevision: Int): Boolean! @authorize @cost(weight: "10")
+  addBookingItemsToCart(bookingId: Int! replaceCart: Boolean! = false expectedCartRevision: Int): Cart! @authorize @cost(weight: "10")
+  prepareBookingEdit(bookingId: Int! replaceCart: Boolean! = false expectedCartRevision: Int): Cart! @authorize @cost(weight: "10")
+  publishAnnouncement(title: String! body: String! requestId: UUID! imageBase64: String): Announcement! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  deleteAnnouncement(id: Int!): Boolean! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  uploadFeedbackPhoto(requestId: UUID! position: Int! name: String! imageBase64: String!): Boolean! @authorize @cost(weight: "10")
+  createFeedback(requestId: UUID! kind: FeedbackKind! subject: String! message: String! photoCount: Int!): FeedbackItem! @authorize @cost(weight: "10")
+  updateFeedback(id: Int! revision: Int! status: FeedbackStatus! reply: String): FeedbackItem! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+}
+
+type PasswordResetTicket {
+  token: String!
+  reference: String!
+  expiresAt: DateTime!
+}
+
+type Query {
+  passwordResetStatus(token: String!): PasswordResetStatus! @cost(weight: "10")
+  mySessions: [UserSessionPayload!]! @authorize @cost(weight: "10")
+  users(where: UserFilterInput @cost(weight: "10") order: [UserSortInput!] @cost(weight: "10")): [User!]! @authorize(roles: [ "Admin" ]) @cost(weight: "10") @deprecated(reason: "Возвращает всех пользователей сразу. Используйте usersPage.")
+  usersPage(page: Int! = 1 search: String group: UserListGroup! = All descending: Boolean! = false): UserPagePayload! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  me: User! @authorize @cost(weight: "10")
+  userById(id: Int!): User! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  equipmentCatalog(onlyMine: Boolean!): [EquipmentCatalogEntry!]! @cost(weight: "10")
+  allEquipmentModels: [EqModel!]! @cost(weight: "10")
+  equipmentModelSummaries: [EqModel!]! @cost(weight: "10")
+  equipmentModelById(id: Int!): EqModel! @cost(weight: "10")
+  equipmentModelsByName(name: String!): [EqModel!]! @cost(weight: "10")
+  equipmentModelsByCategory(category: EqCategory!): [EqModel!]! @cost(weight: "10")
+  equipmentModelsWithItems: [EqModelWithItemsPayload!]! @cost(weight: "10")
+  availableEquipmentModelsToMe: [EqModel!]! @authorize @cost(weight: "10")
+  equipmentAvailabilityCounts(start: DateTime! end: DateTime!): [EquipmentAvailabilityCount!]! @cost(weight: "10")
+  availableEquipmentItemsByModel(modelId: Int! start: DateTime! end: DateTime!): [EqItem!]! @cost(weight: "10")
+  allEquipmentItems: [EqItem!]! @cost(weight: "10")
+  equipmentItemById(id: Int!): EqItem! @cost(weight: "10")
+  equipmentItemsByModel(modelId: Int!): [EqItem!]! @cost(weight: "10")
+  bookingById(id: Int!): Booking! @authorize @cost(weight: "10")
+  bookingEquipmentHistory(id: Int!): [BookingEquipmentChangePayload!]! @authorize @cost(weight: "10")
+  bookingHistory(id: Int!): [BookingChangePayload!]! @authorize @cost(weight: "10")
+  allBookingSummaries(page: Int! = 1 search: String status: BookingStatus oldestFirst: Boolean! = false excludePending: Boolean! = false): BookingSummaryPage! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  myBookingSummaries(page: Int! = 1 search: String status: BookingStatus oldestFirst: Boolean! = false): BookingSummaryPage! @authorize @cost(weight: "10")
+  userBookingHistory(userId: Int! page: Int! = 1): UserBookingPage! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  equipmentUsage(equipmentItemId: Int! page: Int! = 1 search: String status: BookingStatus): EquipmentUsagePage! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  bookingsByUser(userId: Int!): [Booking!]! @authorize(roles: [ "Admin" ]) @cost(weight: "10") @deprecated(reason: "Возвращает не больше 200 последних бронирований. Используйте постраничный запрос.")
+  bookingsPageByUser(userId: Int! page: Int! = 1): BookingPagePayload! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  allBookings: [Booking!]! @authorize(roles: [ "Admin" ]) @cost(weight: "10") @deprecated(reason: "Возвращает не больше 200 последних бронирований. Используйте постраничный запрос.")
+  allBookingsPage(page: Int! = 1 search: String status: BookingStatus oldestFirst: Boolean! = false excludePending: Boolean! = false): BookingPagePayload! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  calendarBookings(start: DateTime end: DateTime): [CalendarBookingPayload!]! @authorize @cost(weight: "10")
+  myBookings: [Booking!]! @authorize @cost(weight: "10") @deprecated(reason: "Возвращает не больше 200 последних бронирований. Используйте постраничный запрос.")
+  myBookingsPage(page: Int! = 1 search: String status: BookingStatus oldestFirst: Boolean! = false): BookingPagePayload! @authorize @cost(weight: "10")
+  bookingsByEquipmentItem(equipmentItemId: Int!): [Booking!]! @authorize(roles: [ "Admin" ]) @cost(weight: "10") @deprecated(reason: "Возвращает не больше 200 последних бронирований. Используйте постраничный запрос.")
+  bookingsPageByEquipmentItem(equipmentItemId: Int! page: Int! = 1 search: String status: BookingStatus): BookingPagePayload! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  bookingsByStatus(status: BookingStatus!): [Booking!]! @authorize(roles: [ "Admin" ]) @cost(weight: "10") @deprecated(reason: "Возвращает не больше 200 последних бронирований. Используйте постраничный запрос.")
+  bookingsByInventoryNumber(inventoryNumber: String!): [Booking!]! @authorize(roles: [ "Admin" ]) @cost(weight: "10") @deprecated(reason: "Возвращает не больше 200 последних бронирований. Используйте постраничный запрос.")
+  cartEquipmentOptionsBatch(eqModelIds: [Int!]! start: DateTime end: DateTime): [CartModelEquipmentOptions!]! @authorize @cost(weight: "10")
+  cartEquipmentOptions(eqModelId: Int! start: DateTime end: DateTime): [CartEquipmentOption!]! @authorize @cost(weight: "10")
+  myCart: Cart! @authorize @cost(weight: "10")
+  announcements(beforeId: Int take: Int! = 20): [Announcement!]! @authorize @cost(weight: "10")
+  myFeedbackPage(beforeId: Int): FeedbackPage! @authorize @cost(weight: "10")
+  adminFeedbackPage(beforeId: Int kind: FeedbackKind status: FeedbackStatus search: String): FeedbackPage! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  myFeedback(id: Int!): FeedbackItem! @authorize @cost(weight: "10")
+  adminFeedback(id: Int!): FeedbackItem! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  feedbackPhoto(id: Int!): String! @authorize @cost(weight: "10")
+}
+
+type TelegramLinkPayload {
+  code: String!
+}
+
+type User {
+  id: Int!
+  login: String!
+  name: String!
+  avatarSeed: String
+  avatarUrl: String
+  telegramChatId: Long
+  telegramUsername: String
+  role: UserRole!
+  banned: Boolean!
+  banReason: String
+  joinYear: Int!
+}
+
+type UserBookingEntry {
+  id: Int!
+  reason: String!
+  startTime: DateTime!
+  endTime: DateTime!
+  status: BookingStatus!
+}
+
+type UserBookingPage {
+  items: [UserBookingEntry!]!
+  totalCount: Int!
+  page: Int!
+  pageSize: Int!
+}
+
+type UserGroupCounts {
+  all: Int!
+  admins: Int!
+  osnova: Int!
+  users: Int!
+  banned: Int!
+}
+
+type UserPagePayload {
+  items: [User!]!
+  totalCount: Int!
+  page: Int!
+  pageSize: Int!
+  counts: UserGroupCounts!
+}
+
+type UserSessionPayload {
+  id: UUID!
+  createdAt: DateTime!
+  lastUsedAt: DateTime!
+  expiresAt: DateTime!
+  userAgent: String
+  isCurrent: Boolean!
+}
+
+input BooleanOperationFilterInput {
+  eq: Boolean @cost(weight: "10")
+  neq: Boolean @cost(weight: "10")
+}
+
+input CreateBookingEquipmentInput {
+  eqModelId: Int!
+  quantity: Int!
+  selectedItemIds: [Int!]
+}
+
+input CreateBookingInput {
+  reason: String!
+  startTime: DateTime!
+  endTime: DateTime!
+  comment: String
+  equipment: [CreateBookingEquipmentInput!]!
+}
+
+input CreateEqModelInput {
+  name: String!
+  description: String
+  category: EqCategory!
+  attributesJson: String
+  osnova: Boolean! = false
+  initialItemCount: Int! = 0
+}
+
+input IntOperationFilterInput {
+  eq: Int @cost(weight: "10")
+  neq: Int @cost(weight: "10")
+  in: [Int] @cost(weight: "10")
+  nin: [Int] @cost(weight: "10")
+  gt: Int @cost(weight: "10")
+  ngt: Int @cost(weight: "10")
+  gte: Int @cost(weight: "10")
+  ngte: Int @cost(weight: "10")
+  lt: Int @cost(weight: "10")
+  nlt: Int @cost(weight: "10")
+  lte: Int @cost(weight: "10")
+  nlte: Int @cost(weight: "10")
+}
+
+input LoginInput {
+  login: String!
+  password: String!
+}
+
+input LongOperationFilterInput {
+  eq: Long @cost(weight: "10")
+  neq: Long @cost(weight: "10")
+  in: [Long] @cost(weight: "10")
+  nin: [Long] @cost(weight: "10")
+  gt: Long @cost(weight: "10")
+  ngt: Long @cost(weight: "10")
+  gte: Long @cost(weight: "10")
+  ngte: Long @cost(weight: "10")
+  lt: Long @cost(weight: "10")
+  nlt: Long @cost(weight: "10")
+  lte: Long @cost(weight: "10")
+  nlte: Long @cost(weight: "10")
+}
+
+input RegisterInput {
+  login: String!
+  password: String!
+  name: String!
+  joinYear: Int
+}
+
+input StringOperationFilterInput {
+  and: [StringOperationFilterInput!]
+  or: [StringOperationFilterInput!]
+  eq: String @cost(weight: "10")
+  neq: String @cost(weight: "10")
+  contains: String @cost(weight: "20")
+  ncontains: String @cost(weight: "20")
+  in: [String] @cost(weight: "10")
+  nin: [String] @cost(weight: "10")
+  startsWith: String @cost(weight: "20")
+  nstartsWith: String @cost(weight: "20")
+  endsWith: String @cost(weight: "20")
+  nendsWith: String @cost(weight: "20")
+}
+
+input UpdateCartDetailsInput {
+  reason: String
+  startTime: DateTime
+  endTime: DateTime
+  comment: String
+}
+
+input UpdateEqModelPropertiesInput {
+  name: String!
+  description: String
+  attributesJson: String
+}
+
+input UserFilterInput {
+  and: [UserFilterInput!]
+  or: [UserFilterInput!]
+  id: IntOperationFilterInput
+  login: StringOperationFilterInput
+  name: StringOperationFilterInput
+  avatarSeed: StringOperationFilterInput
+  avatarUrl: StringOperationFilterInput
+  telegramChatId: LongOperationFilterInput
+  telegramUsername: StringOperationFilterInput
+  role: UserRoleOperationFilterInput
+  banned: BooleanOperationFilterInput
+  banReason: StringOperationFilterInput
+  joinYear: IntOperationFilterInput
+}
+
+input UserRoleOperationFilterInput {
+  eq: UserRole @cost(weight: "10")
+  neq: UserRole @cost(weight: "10")
+  in: [UserRole!] @cost(weight: "10")
+  nin: [UserRole!] @cost(weight: "10")
+}
+
+input UserSortInput {
+  id: SortEnumType @cost(weight: "10")
+  login: SortEnumType @cost(weight: "10")
+  name: SortEnumType @cost(weight: "10")
+  avatarSeed: SortEnumType @cost(weight: "10")
+  avatarUrl: SortEnumType @cost(weight: "10")
+  telegramChatId: SortEnumType @cost(weight: "10")
+  telegramUsername: SortEnumType @cost(weight: "10")
+  role: SortEnumType @cost(weight: "10")
+  banned: SortEnumType @cost(weight: "10")
+  banReason: SortEnumType @cost(weight: "10")
+  joinYear: SortEnumType @cost(weight: "10")
+}
+
+"Defines when a policy shall be executed."
+enum ApplyPolicy {
+  "Before the resolver was executed."
+  BEFORE_RESOLVER
+  "After the resolver was executed."
+  AFTER_RESOLVER
+  "The policy is applied in the validation step before the execution."
+  VALIDATION
+}
+
+enum BookingHistoryField {
+  START_TIME
+  END_TIME
+  REASON
+  COMMENT
+  ADMIN_COMMENT
+  STATUS
+}
+
+enum BookingStatus {
+  Pending
+  Cancelled
+  Approved
+  Completed
+}
+
+enum EqAccess {
+  User
+  Osnova
+  Ronin
+}
+
+enum EqCategory {
+  Camera
+  Lens
+  Card
+  Battery
+  Charger
+  Sound
+  Stand
+  Light
+  Filters
+  Other
+}
+
+enum FeedbackKind {
+  PROBLEM
+  SUGGESTION
+}
+
+enum FeedbackStatus {
+  NEW
+  IN_PROGRESS
+  CLOSED
+}
+
+enum PasswordResetStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum SortEnumType {
+  ASC
+  DESC
+}
+
+enum UserListGroup {
+  All
+  Admins
+  Osnova
+  Users
+  Banned
+}
+
+enum UserRole {
+  User
+  Osnova
+  Ronin
+  Admin
+}
+
+"The authorize directive."
+directive @authorize("The name of the authorization policy that determines access to the annotated resource." policy: String "Roles that are allowed to access the annotated resource." roles: [String!] "Defines when when the authorize directive shall be applied.By default the authorize directives are applied during the validation phase." apply: ApplyPolicy! = BEFORE_RESOLVER) repeatable on OBJECT | FIELD_DEFINITION
+
+"The purpose of the `cost` directive is to define a `weight` for GraphQL types, fields, and arguments. Static analysis can use these weights when calculating the overall cost of a query or response."
+directive @cost("The `weight` argument defines what value to add to the overall cost for every appearance, or possible appearance, of a type, field, argument, etc." weight: String!) on SCALAR | OBJECT | FIELD_DEFINITION | ARGUMENT_DEFINITION | ENUM | INPUT_FIELD_DEFINITION
+
+"The `@specifiedBy` directive is used within the type system definition language to provide a URL for specifying the behavior of custom scalar definitions."
+directive @specifiedBy("The specifiedBy URL points to a human-readable specification. This field will only read a result for scalar types." url: String!) on SCALAR
+
+"The `DateTime` scalar represents an ISO-8601 compliant date time type."
+scalar DateTime @specifiedBy(url: "https:\/\/www.graphql-scalars.com\/date-time")
+
+"The `Long` scalar type represents non-fractional signed whole 64-bit numeric values. Long can represent values between -(2^63) and 2^63 - 1."
+scalar Long
+
+scalar UUID @specifiedBy(url: "https:\/\/tools.ietf.org\/html\/rfc4122")

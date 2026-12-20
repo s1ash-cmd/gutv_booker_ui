@@ -401,7 +401,11 @@ function apiHarness(response) {
   const equipment = require(
     path.join(compiledDirectory, "app/models/equipment/equipment.js"),
   );
+  const generated = require(
+    path.join(compiledDirectory, "lib/graphql.generated.js"),
+  );
   const mappers = evaluate("lib/graphqlMappers.js", {
+    "./graphql.generated": generated,
     "@/app/models/equipment/equipment": equipment,
   });
   const { bookingApi } = evaluate("lib/bookingApi.js", {
@@ -418,6 +422,7 @@ function apiHarness(response) {
       },
     },
     "./graphqlMappers": mappers,
+    "./graphql.generated": generated,
   });
   return { bookingApi, calls };
 }
@@ -437,22 +442,32 @@ const graphqlBooking = {
   adminComment: null,
 };
 
+const summary = {
+  id: 101,
+  revision: 7,
+  reason: "shoot",
+  userName: "User",
+  login: "user",
+  status: "Pending",
+  equipmentCount: 4,
+  warningsJson: '{"conflict":true}',
+  startTime: graphqlBooking.startTime,
+  endTime: graphqlBooking.endTime,
+};
+
 test("booking DTO preserves the owner's avatar and hides whitespace-only comments", async () => {
   const harness = apiHarness({
     bookingsPage: pageResult(1, [
       {
-        ...graphqlBooking,
-        user: {
-          ...graphqlBooking.user,
-          role: "Ronin",
-          avatarSeed: "owner-avatar",
-          avatarUrl: "/avatars/owner.webp",
-        },
+        ...summary,
+        userRole: "Ronin",
+        userAvatarSeed: "owner-avatar",
+        userAvatarUrl: "/avatars/owner.webp",
         comment: " \n\t ",
         adminComment: " \n ",
       },
       {
-        ...graphqlBooking,
+        ...summary,
         comment: "  Real comment\n",
         adminComment: "Admin: Reviewed",
       },
@@ -464,7 +479,7 @@ test("booking DTO preserves the owner's avatar and hides whitespace-only comment
     status: "all",
     oldestFirst: false,
   });
-  assert.match(harness.calls[0].query, /user\s*\{[^}]*role[^}]*avatarSeed/);
+  assert.match(harness.calls[0].query, /userRole\s+userAvatarSeed/);
   assert.equal(result.items[0].userRole, "Ronin");
   assert.equal(result.items[0].userAvatarSeed, "owner-avatar");
   assert.equal(result.items[0].userAvatarUrl, "/avatars/owner.webp");
@@ -476,7 +491,7 @@ test("booking DTO preserves the owner's avatar and hides whitespace-only comment
 
 test("all page API requests server filtering/paging and preserves page metadata and DTO mapping", async () => {
   const harness = apiHarness({
-    bookingsPage: pageResult(2, [graphqlBooking], 31),
+    bookingsPage: pageResult(2, [summary], 31),
   });
   const result = await harness.bookingApi.get_page("all", {
     page: 2,
@@ -484,23 +499,29 @@ test("all page API requests server filtering/paging and preserves page metadata 
     status: "Approved",
     oldestFirst: true,
   });
-  assert.match(harness.calls[0].query, /bookingsPage: allBookingsPage\(/);
+  assert.match(harness.calls[0].query, /bookingsPage: allBookingSummaries\(/);
   assert.match(
     harness.calls[0].query,
-    /page: \$page, search: \$search, status: \$status, oldestFirst: \$oldestFirst/,
+    /page: \$page\s+search: \$search\s+status: \$status\s+oldestFirst: \$oldestFirst/,
   );
   assert.deepEqual(harness.calls[0].variables, {
     page: 2,
     search: "camera",
     status: "Approved",
     oldestFirst: true,
+    excludePending: false,
   });
   assert.equal(result.page, 2);
   assert.equal(result.pageSize, 30);
   assert.equal(result.totalCount, 31);
   assert.equal(result.items[0].id, 101);
   assert.equal(result.items[0].userName, "User");
-  assert.equal(result.items[0].telegramUsername, "");
+  assert.equal(result.items[0].equipmentCount, 4);
+  assert.deepEqual(plain(result.items[0].warnings), { conflict: true });
+  assert.doesNotMatch(
+    harness.calls[0].query,
+    /bookingItems|inventoryNumber|telegramUsername/,
+  );
 });
 
 test("my page API uses the authenticated personal endpoint and normalizes cleared filters", async () => {
@@ -511,7 +532,7 @@ test("my page API uses the authenticated personal endpoint and normalizes cleare
     status: "all",
     oldestFirst: false,
   });
-  assert.match(harness.calls[0].query, /bookingsPage: myBookingsPage\(/);
+  assert.match(harness.calls[0].query, /bookingsPage: myBookingSummaries\(/);
   assert.deepEqual(harness.calls[0].variables, {
     page: 1,
     search: null,
@@ -539,18 +560,45 @@ test("booking details preserve revision and all decisions send the reviewed revi
 
 test("admin user history requests only its selected page and preserves count", async () => {
   const harness = apiHarness({
-    bookingsPageByUser: pageResult(3, [graphqlBooking], 61),
+    userBookingHistory: pageResult(3, [graphqlBooking], 61),
   });
   const result = await harness.bookingApi.get_user_page(52, 3);
   assert.match(
     harness.calls[0].query,
-    /bookingsPageByUser\(userId: \$userId, page: \$page\)/,
+    /userBookingHistory\(userId: \$userId, page: \$page\)/,
   );
   assert.deepEqual(harness.calls[0].variables, { userId: 52, page: 3 });
   assert.equal(result.totalCount, 61);
   assert.equal(result.pageSize, 30);
   assert.equal(result.page, 3);
-  assert.equal(result.items[0].userName, "User");
+  assert.equal(result.items[0].reason, "shoot");
+  assert.doesNotMatch(
+    harness.calls[0].query,
+    /bookingItems|userName|warningsJson/,
+  );
+});
+
+test("equipment usage requests the selected unit's period and return status", async () => {
+  const item = {
+    id: 2,
+    start: graphqlBooking.startTime,
+    end: graphqlBooking.endTime,
+    returned: true,
+  };
+  const harness = apiHarness({ equipmentUsage: pageResult(1, [item], 1) });
+  const result = await harness.bookingApi.get_item_page(5, {
+    page: 1,
+    search: "  #2 ",
+    status: "Approved",
+  });
+  assert.deepEqual(harness.calls[0].variables, {
+    equipmentItemId: 5,
+    page: 1,
+    search: "#2",
+    status: "Approved",
+  });
+  assert.doesNotMatch(harness.calls[0].query, /bookingItems|inventoryNumber/);
+  assert.deepEqual(result.items[0], item);
 });
 
 test("direct booking creation sends model IDs without display names", async () => {

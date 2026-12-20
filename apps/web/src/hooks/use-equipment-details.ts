@@ -5,11 +5,11 @@ import type {
   EqModelResponseDto,
 } from "@/app/models/equipment/equipment";
 import { studioDateAndTimeToUtcIso } from "@/lib/dateFormat";
-import { equipmentApi } from "@/lib/equipmentApi";
+import { type CatalogModel, equipmentApi } from "@/lib/equipmentApi";
 
 export function useEquipmentDetails(modelId: string) {
   const [model, setModel] = useState<EqModelResponseDto | null>(null);
-  const [allModels, setAllModels] = useState<EqModelResponseDto[]>([]);
+  const [allModels, setAllModels] = useState<CatalogModel[]>([]);
   const [items, setItems] = useState<EqItemResponseDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -28,13 +28,10 @@ export function useEquipmentDetails(modelId: string) {
         if (!Number.isInteger(id) || id <= 0) {
           throw new Error("Некорректный идентификатор оборудования");
         }
-        const [modelData, itemsData] = await Promise.all([
-          equipmentApi.get_model_by_id(id),
-          equipmentApi.get_items_by_model(id),
-        ]);
+        const { model, items } = await equipmentApi.get_details(id);
         if (!active) return;
-        setModel(modelData);
-        setItems(itemsData);
+        setModel(model);
+        setItems(items);
       } catch (error) {
         if (!active) return;
         setError(
@@ -51,7 +48,7 @@ export function useEquipmentDetails(modelId: string) {
       const id = Number(modelId);
       if (!Number.isInteger(id) || id <= 0) return;
       try {
-        const summaries = await equipmentApi.get_model_summaries();
+        const summaries = await equipmentApi.get_recommendations();
         if (active) setAllModels(summaries);
       } catch {
         // Recommendations are secondary and must never break the main equipment page.

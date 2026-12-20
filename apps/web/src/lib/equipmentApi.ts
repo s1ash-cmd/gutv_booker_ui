@@ -6,6 +6,7 @@ import {
 } from "@/app/models/equipment/equipment";
 import { graphqlNamedEnumLiteral, graphqlRequest } from "./api";
 import { authenticatedGraphqlRequest, readSession } from "./authApi";
+import * as gql from "./graphql.generated";
 import {
   type GraphqlEquipmentItem,
   type GraphqlEquipmentModel,
@@ -40,33 +41,36 @@ function buildEquipmentInputVariables(data: CreateEqModelRequestDto) {
 }
 
 export const equipmentApi = {
+  get_catalog: async (onlyMine: boolean) => {
+    const { equipmentCatalog } =
+      await authenticatedGraphqlRequest<gql.EquipmentCatalogQuery>(
+        gql.EquipmentCatalogDocument,
+        { onlyMine } satisfies gql.EquipmentCatalogQueryVariables,
+      );
+    return equipmentCatalog.map((entry) => ({
+      ...mapModel(entry),
+      itemsCount: entry.itemsCount,
+    }));
+  },
+
   get_availability_counts: async (start: string, end: string) => {
-    const { equipmentAvailabilityCounts } = await authenticatedGraphqlRequest<{
-      equipmentAvailabilityCounts: { modelId: number; count: number }[];
-    }>(
-      `query EquipmentAvailabilityCounts($start: DateTime!, $end: DateTime!) {
-        equipmentAvailabilityCounts(start: $start, end: $end) { modelId count }
-      }`,
-      { start, end },
-    );
+    const { equipmentAvailabilityCounts } =
+      await authenticatedGraphqlRequest<gql.EquipmentAvailabilityCountsQuery>(
+        gql.EquipmentAvailabilityCountsDocument,
+        { start, end } satisfies gql.EquipmentAvailabilityCountsQueryVariables,
+      );
     return new Map(
       equipmentAvailabilityCounts.map(({ modelId, count }) => [modelId, count]),
     );
   },
 
   get_inventory_counts: async (): Promise<Record<number, number>> => {
-    const response = await graphqlRequest<{
-      equipmentModelsWithItems: { id: number; items: { id: number }[] }[];
-    }>(`
-      query EquipmentInventoryCounts {
-        equipmentModelsWithItems { id items { id } }
-      }
-    `);
+    const { equipmentCatalog } =
+      await graphqlRequest<gql.EquipmentInventoryCountsQuery>(
+        gql.EquipmentInventoryCountsDocument,
+      );
     return Object.fromEntries(
-      response.equipmentModelsWithItems.map((model) => [
-        model.id,
-        model.items.length,
-      ]),
+      equipmentCatalog.map(({ id, itemsCount }) => [id, itemsCount]),
     );
   },
 
@@ -152,20 +156,15 @@ export const equipmentApi = {
     })) as EqModelWithItemsDto[];
   },
 
-  get_model_summaries: async () => {
-    const response = await graphqlRequest<{
-      equipmentModelSummaries: GraphqlEquipmentModel[];
-    }>(
-      `
-        query EquipmentModelSummaries {
-          equipmentModelSummaries {
-            ${modelFields}
-          }
-        }
-      `,
-    );
-
-    return response.equipmentModelSummaries.map(mapModel);
+  get_recommendations: async () => {
+    const { equipmentCatalog } =
+      await graphqlRequest<gql.EquipmentRecommendationsQuery>(
+        gql.EquipmentRecommendationsDocument,
+      );
+    return equipmentCatalog.map((entry) => ({
+      ...mapModel({ ...entry, description: "" }),
+      itemsCount: entry.itemsCount,
+    }));
   },
 
   get_all_models: async () => {
@@ -185,25 +184,16 @@ export const equipmentApi = {
     return response.allEquipmentModels.map(mapModel);
   },
 
-  get_model_by_id: async (id: number) => {
-    const response = await graphqlRequest<{
-      equipmentModelById: GraphqlEquipmentModel & { photos: EqPhotoDto[] };
-    }>(
-      `
-        query EquipmentModelById($id: Int!) {
-          equipmentModelById(id: $id) {
-            ${modelFields}
-            photos { id url order }
-          }
-        }
-      `,
-      { id },
-    );
-
+  get_details: async (id: number) => {
+    const { equipmentModelById, equipmentItemsByModel } =
+      await graphqlRequest<gql.EquipmentDetailsQuery>(
+        gql.EquipmentDetailsDocument,
+        { id } satisfies gql.EquipmentDetailsQueryVariables,
+      );
     return {
-      ...mapModel(response.equipmentModelById),
-      photos: [...response.equipmentModelById.photos].sort(
-        (a, b) => a.order - b.order || a.id - b.id,
+      model: mapModel(equipmentModelById),
+      items: equipmentItemsByModel.map((item) =>
+        mapItem({ ...item, eqModel: equipmentModelById }),
       ),
     };
   },
@@ -451,3 +441,7 @@ export const equipmentApi = {
     return "Экземпляр оборудования удален";
   },
 };
+
+export type CatalogModel = Awaited<
+  ReturnType<typeof equipmentApi.get_catalog>
+>[number];

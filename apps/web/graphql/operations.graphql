@@ -1,0 +1,218 @@
+query EquipmentCatalog($onlyMine: Boolean!) {
+  equipmentCatalog(onlyMine: $onlyMine) {
+    id
+    name
+    description
+    category
+    access
+    attributesJson
+    itemsCount
+  }
+}
+
+query EquipmentInventoryCounts {
+  equipmentCatalog(onlyMine: false) {
+    id
+    itemsCount
+  }
+}
+
+query EquipmentAvailabilityCounts($start: DateTime!, $end: DateTime!) {
+  equipmentAvailabilityCounts(start: $start, end: $end) {
+    modelId
+    count
+  }
+}
+
+fragment BookingList on BookingSummaryPage {
+  items {
+    id
+    revision
+    reason
+    startTime
+    endTime
+    status
+    warningsJson
+    comment
+    adminComment
+    equipmentCount
+    userName
+    login
+    userRole
+    userAvatarSeed
+    userAvatarUrl
+  }
+  totalCount
+  page
+  pageSize
+}
+
+query AllBookingSummaries(
+  $page: Int!
+  $search: String
+  $status: BookingStatus
+  $oldestFirst: Boolean!
+  $excludePending: Boolean!
+) {
+  bookingsPage: allBookingSummaries(
+    page: $page
+    search: $search
+    status: $status
+    oldestFirst: $oldestFirst
+    excludePending: $excludePending
+  ) {
+    ...BookingList
+  }
+}
+
+query MyBookingSummaries(
+  $page: Int!
+  $search: String
+  $status: BookingStatus
+  $oldestFirst: Boolean!
+) {
+  bookingsPage: myBookingSummaries(
+    page: $page
+    search: $search
+    status: $status
+    oldestFirst: $oldestFirst
+  ) {
+    ...BookingList
+  }
+}
+
+query UserBookingHistory($userId: Int!, $page: Int!) {
+  userBookingHistory(userId: $userId, page: $page) {
+    items {
+      id
+      reason
+      startTime
+      endTime
+      status
+    }
+    totalCount
+    page
+    pageSize
+  }
+}
+
+query EquipmentUsage(
+  $equipmentItemId: Int!
+  $page: Int!
+  $search: String
+  $status: BookingStatus
+) {
+  equipmentUsage(
+    equipmentItemId: $equipmentItemId
+    page: $page
+    search: $search
+    status: $status
+  ) {
+    items {
+      id
+      reason
+      status
+      userName
+      login
+      start
+      end
+      returned
+    }
+    totalCount
+    page
+    pageSize
+  }
+}
+
+query CalendarBookings($start: DateTime, $end: DateTime) {
+  calendarBookings(start: $start, end: $end) {
+    id
+    userName
+    telegramUsername
+    reason
+    startTime
+    endTime
+    status
+    equipment {
+      id
+      modelName
+      inventoryNumber
+    }
+  }
+}
+
+fragment BookingDetails on Booking {
+  id
+  revision
+  reason
+  creationTime
+  startTime
+  endTime
+  status
+  warningsJson
+  comment
+  adminComment
+  user {
+    id
+    name
+    login
+    role
+    avatarSeed
+    avatarUrl
+    telegramUsername
+  }
+  bookingItems {
+    id
+    eqItemId
+    startDate
+    endDate
+    isReturned
+    isExplicitlySelected
+    eqItem {
+      inventoryNumber
+      eqModel {
+        id
+        name
+        category
+      }
+    }
+  }
+}
+
+query BookingById($id: Int!) {
+  bookingById(id: $id) {
+    ...BookingDetails
+  }
+}
+
+query EquipmentDetails($id: Int!) {
+  equipmentModelById(id: $id) {
+    id
+    name
+    description
+    category
+    access
+    attributesJson
+    photos {
+      id
+      url
+      order
+    }
+  }
+  equipmentItemsByModel(modelId: $id) {
+    id
+    inventoryNumber
+    operable
+  }
+}
+
+query EquipmentRecommendations {
+  equipmentCatalog(onlyMine: false) {
+    id
+    name
+    category
+    access
+    attributesJson
+    itemsCount
+  }
+}

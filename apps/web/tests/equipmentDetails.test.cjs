@@ -50,9 +50,8 @@ function equipmentHarness(hookName) {
   let modelId = "1";
   const api = {};
   for (const method of [
-    "get_model_by_id",
-    "get_model_summaries",
-    "get_items_by_model",
+    "get_details",
+    "get_recommendations",
     "get_available_items_by_model",
   ]) {
     api[method] = (...args) => {
@@ -113,9 +112,11 @@ function equipmentHarness(hookName) {
 }
 
 async function respondToModel(harness, start, id) {
-  await harness.respond(start, { id, name: `Model ${id}` });
-  await harness.respond(start + 1, [{ id: id * 10 }]);
-  await harness.respond(start + 2, [{ id }]);
+  await harness.respond(start, {
+    model: { id, name: `Model ${id}` },
+    items: [{ id: id * 10 }],
+  });
+  await harness.respond(start + 1, [{ id, itemsCount: 1 }]);
 }
 
 function selectRange(harness, day = 10) {
@@ -148,7 +149,7 @@ test("changing models ignores a stale success or failure and keeps the new model
     assert.equal(harness.view.model, null);
     assert.equal(harness.view.loading, true);
     assert.equal(harness.view.error, null);
-    await respondToModel(harness, 3, 2);
+    await respondToModel(harness, 2, 2);
     assert.equal(harness.view.model.id, 2);
     assert.equal(harness.view.items[0].id, 20);
     assert.equal(harness.view.loading, false);
@@ -163,7 +164,7 @@ test("a valid model after a failing route clears the previous error and old data
   harness.changeModel("2");
   assert.equal(harness.view.error, null);
   assert.equal(harness.view.loading, true);
-  await respondToModel(harness, 3, 2);
+  await respondToModel(harness, 2, 2);
   assert.equal(harness.view.model.id, 2);
   assert.equal(harness.view.error, null);
   harness.unmount();
@@ -171,9 +172,11 @@ test("a valid model after a failing route clears the previous error and old data
 
 test("recommendation failure never breaks the main equipment detail load", async () => {
   const harness = equipmentHarness("useEquipmentDetails");
-  await harness.respond(0, { id: 1, name: "Camera" });
-  await harness.respond(1, [{ id: 10 }]);
-  await harness.fail(2, new Error("catalog temporarily down"));
+  await harness.respond(0, {
+    model: { id: 1, name: "Camera" },
+    items: [{ id: 10 }],
+  });
+  await harness.fail(1, new Error("catalog temporarily down"));
   assert.equal(harness.view.model.id, 1);
   assert.equal(harness.view.items[0].id, 10);
   assert.equal(harness.view.allModels.length, 0);
@@ -185,7 +188,7 @@ test("recommendation failure never breaks the main equipment detail load", async
 test("malformed model ids never request a different valid model", async () => {
   const harness = equipmentHarness("useEquipmentDetails");
   harness.changeModel("2garbage");
-  assert.equal(harness.requests.length, 3);
+  assert.equal(harness.requests.length, 2);
   assert.match(harness.view.error, /идентификатор/);
   assert.equal(harness.view.loading, false);
   await respondToModel(harness, 0, 1);

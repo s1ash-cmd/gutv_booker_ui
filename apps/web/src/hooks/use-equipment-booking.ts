@@ -1,5 +1,5 @@
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import type { EqModelResponseDto } from "@/app/models/equipment/equipment";
 import { useAuth } from "@/contexts/AuthContext";
@@ -10,7 +10,9 @@ import { equipmentApi } from "@/lib/equipmentApi";
 import { canBookEquipment } from "@/lib/roles";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 
-export function useEquipmentBooking() {
+export function useEquipmentBooking(
+  catalog?: { id: number; itemsCount: number }[],
+) {
   const router = useRouter();
   const { user } = useAuth();
   const {
@@ -21,7 +23,17 @@ export function useEquipmentBooking() {
     setItemSelection,
     updateQuantity,
   } = useCart();
-  const [counts, setCounts] = useState<Record<number, number>>({});
+  const [fetchedCounts, setCounts] = useState<Record<number, number>>({});
+  const counts = useMemo(
+    () =>
+      catalog
+        ? Object.fromEntries(
+            catalog.map(({ id, itemsCount }) => [id, itemsCount]),
+          )
+        : fetchedCounts,
+    [catalog, fetchedCounts],
+  );
+  const needsCounts = catalog === undefined;
   const [pickerModel, setPickerModel] = useState<EqModelResponseDto | null>(
     null,
   );
@@ -31,6 +43,7 @@ export function useEquipmentBooking() {
   session.current = user;
 
   useEffect(() => {
+    if (!needsCounts) return;
     let active = true;
     void equipmentApi.get_inventory_counts().then(
       (result) => {
@@ -43,7 +56,7 @@ export function useEquipmentBooking() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [needsCounts]);
 
   function isRemoval(modelId: number, count = counts[modelId]) {
     return count === 1 && Boolean(cart[modelId]?.selectedItemIds.length);

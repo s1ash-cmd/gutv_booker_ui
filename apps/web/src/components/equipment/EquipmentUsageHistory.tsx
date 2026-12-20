@@ -3,7 +3,6 @@
 import { Search, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { BookingResponseDto } from "@/app/models/booking/booking";
 import type { EqItemResponseDto } from "@/app/models/equipment/equipment";
 import { BookingPagination } from "@/components/BookingPagination";
 import { Button } from "@/components/ui/button";
@@ -16,7 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuth } from "@/contexts/AuthContext";
-import { type BookingPage, bookingApi } from "@/lib/bookingApi";
+import { bookingApi, type EquipmentUsagePage } from "@/lib/bookingApi";
 import {
   formatStudioDateKey,
   formatStudioYear,
@@ -37,22 +36,6 @@ const statuses: Record<string, { label: string; color: string }> = {
 const pluralRecords = new Intl.PluralRules("ru");
 const columns =
   "@min-[680px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.85fr)]";
-
-function usageFor(booking: BookingResponseDto, itemId: number) {
-  const assignments = booking.equipmentModelIds.filter(
-    (assignment) => assignment.equipmentItemId === itemId,
-  );
-  const starts = assignments.map((assignment) => assignment.startDate).sort();
-  const ends = assignments.map((assignment) => assignment.endDate).sort();
-  return {
-    booking,
-    start: starts[0] ?? booking.startTime,
-    end: ends.at(-1) ?? booking.endTime,
-    returned:
-      assignments.length > 0 &&
-      assignments.every((assignment) => assignment.isReturned),
-  };
-}
 
 function period(start: string, end: string) {
   const from = new Date(start);
@@ -83,7 +66,7 @@ function period(start: string, end: string) {
 export function EquipmentUsageHistory({ item }: { item: EqItemResponseDto }) {
   const { user } = useAuth();
   const isAdmin = user?.role === "Admin";
-  const [result, setResult] = useState<BookingPage | null>(null);
+  const [result, setResult] = useState<EquipmentUsagePage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -126,9 +109,7 @@ export function EquipmentUsageHistory({ item }: { item: EqItemResponseDto }) {
     };
   }, [item.id, isAdmin, page, search, status, retry]);
 
-  const records = (result?.items ?? []).map((booking) =>
-    usageFor(booking, item.id),
-  );
+  const records = result?.items ?? [];
   const hasFilters = search !== "" || status !== "all";
   const isFiltering =
     loading || searchInput.trim().replace(/^#/, "") !== search;
@@ -230,7 +211,8 @@ export function EquipmentUsageHistory({ item }: { item: EqItemResponseDto }) {
             <span>Статус</span>
           </div>
           <div className={cn(isFiltering && "opacity-60")}>
-            {records.map(({ booking, start, end, returned }) => {
+            {records.map((booking) => {
+              const { start, end, returned } = booking;
               const dates = period(start, end);
               const entry = statuses[booking.status];
               return (

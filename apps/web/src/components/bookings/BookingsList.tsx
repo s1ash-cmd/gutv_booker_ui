@@ -9,7 +9,6 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import type { BookingResponseDto } from "@/app/models/booking/booking";
 import { BookingPagination } from "@/components/BookingPagination";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -26,7 +25,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useBookingsPage } from "@/hooks/use-bookings-page";
 import { getAvatarUrl } from "@/lib/avatar";
-import { type BookingPage, bookingApi } from "@/lib/bookingApi";
+import {
+  type BookingListItem,
+  type BookingPage,
+  bookingApi,
+} from "@/lib/bookingApi";
 import {
   bookingForms,
   bookingStatusColors,
@@ -56,7 +59,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-function WarningLine({ booking }: { booking: BookingResponseDto }) {
+function WarningLine({ booking }: { booking: BookingListItem }) {
   const warnings = formatWarningMessages(booking.warnings);
   if (warnings.length === 0) return null;
   return (
@@ -78,7 +81,7 @@ function CommentBubbles({
   authorLabel,
   className,
 }: {
-  booking: BookingResponseDto;
+  booking: BookingListItem;
   authorLabel: string;
   className?: string;
 }) {
@@ -119,7 +122,7 @@ function firstName(name: string) {
   return name.trim().split(/\s+/)[0] || name;
 }
 
-function BookingUserAvatar({ booking }: { booking: BookingResponseDto }) {
+function BookingUserAvatar({ booking }: { booking: BookingListItem }) {
   return (
     <Avatar userRole={booking.userRole} className="size-8">
       <AvatarImage
@@ -142,7 +145,7 @@ function BookingRow({
   booking,
   showUser,
 }: {
-  booking: BookingResponseDto;
+  booking: BookingListItem;
   showUser: boolean;
 }) {
   const details = [
@@ -201,7 +204,7 @@ function PendingRow({
   onApprove,
   onReject,
 }: {
-  booking: BookingResponseDto;
+  booking: BookingListItem;
   busy: boolean;
   disabled: boolean;
   onApprove: () => void;
@@ -222,7 +225,7 @@ function PendingRow({
             {[
               booking.userName,
               formatBookingPeriod(booking.startTime, booking.endTime),
-              pluralize(booking.equipmentModelIds.length, unitForms),
+              pluralize(booking.equipmentCount, unitForms),
             ].join(" · ")}
           </p>
           <WarningLine booking={booking} />
@@ -267,11 +270,11 @@ function PendingSection({
 }) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [rejecting, setRejecting] = useState<BookingResponseDto | null>(null);
+  const [rejecting, setRejecting] = useState<BookingListItem | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [rejectError, setRejectError] = useState<string | null>(null);
 
-  async function approve(booking: BookingResponseDto) {
+  async function approve(booking: BookingListItem) {
     setBusyId(booking.id);
     setError(null);
     try {

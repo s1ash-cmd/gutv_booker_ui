@@ -1,15 +1,16 @@
 import {
   type BookingCalendarItemDto,
-  type BookingResponseDto,
   BookingStatus,
   type CreateBookingRequestDto,
 } from "@/app/models/booking/booking";
 import { graphqlNamedEnumLiteral } from "./api";
 import { authenticatedGraphqlRequest } from "./authApi";
+import * as gql from "./graphql.generated";
 import {
   bookingFields,
   type GraphqlBooking,
   mapBooking,
+  parseJsonObject,
 } from "./graphqlMappers";
 
 export type BookingPageOptions = {
@@ -20,12 +21,18 @@ export type BookingPageOptions = {
   excludePending?: boolean;
 };
 
-export type BookingPage = {
-  items: BookingResponseDto[];
-  totalCount: number;
-  page: number;
-  pageSize: number;
+export type BookingListItem = Omit<
+  gql.BookingListFragment["items"][number],
+  "warningsJson"
+> & {
+  warnings: Record<string, unknown>;
 };
+
+export type BookingPage = Omit<gql.BookingListFragment, "items"> & {
+  items: BookingListItem[];
+};
+export type UserBookingPage = gql.UserBookingHistoryQuery["userBookingHistory"];
+export type EquipmentUsagePage = gql.EquipmentUsageQuery["equipmentUsage"];
 
 export type BookingEquipmentSnapshot = {
   eqItemId: number;
@@ -56,45 +63,49 @@ export type BookingChange = {
   fields: BookingFieldChange[];
 };
 
+function pageFilters({
+  page,
+  search,
+  status,
+}: Pick<BookingPageOptions, "page" | "search" | "status">) {
+  return {
+    page,
+    search: search.trim() || null,
+    status:
+      Object.values(bookingStatusNames).find((value) => value === status) ??
+      null,
+  };
+}
+
 async function getBookingsPage(
   scope: "all" | "my",
   options: BookingPageOptions,
 ): Promise<BookingPage> {
-  const field = scope === "all" ? "allBookingsPage" : "myBookingsPage";
-  const includeExcludePending =
-    scope === "all" && options.excludePending === true;
-  const query = includeExcludePending
-    ? `query BookingsPage($page: Int!, $search: String, $status: BookingStatus, $oldestFirst: Boolean!, $excludePending: Boolean!) {
-      bookingsPage: ${field}(page: $page, search: $search, status: $status, oldestFirst: $oldestFirst, excludePending: $excludePending) {
-        items { ${bookingFields} }
-        totalCount
-        page
-        pageSize
-      }
-    }`
-    : `query BookingsPage($page: Int!, $search: String, $status: BookingStatus, $oldestFirst: Boolean!) {
-      bookingsPage: ${field}(page: $page, search: $search, status: $status, oldestFirst: $oldestFirst) {
-        items { ${bookingFields} }
-        totalCount
-        page
-        pageSize
-      }
-    }`;
-  const variables: Record<string, unknown> = {
-    page: options.page,
-    search: options.search.trim() || null,
-    status: options.status === "all" ? null : options.status,
+  const variables = {
+    ...pageFilters(options),
     oldestFirst: options.oldestFirst,
-  };
-  if (includeExcludePending) {
-    variables.excludePending = true;
-  }
-  const response = await authenticatedGraphqlRequest<{
-    bookingsPage: Omit<BookingPage, "items"> & { items: GraphqlBooking[] };
-  }>(query, variables);
+  } satisfies gql.MyBookingSummariesQueryVariables;
+  const { bookingsPage } =
+    scope === "all"
+      ? await authenticatedGraphqlRequest<gql.AllBookingSummariesQuery>(
+          gql.AllBookingSummariesDocument,
+          {
+            ...variables,
+            excludePending: options.excludePending ?? false,
+          } satisfies gql.AllBookingSummariesQueryVariables,
+        )
+      : await authenticatedGraphqlRequest<gql.MyBookingSummariesQuery>(
+          gql.MyBookingSummariesDocument,
+          variables,
+        );
   return {
-    ...response.bookingsPage,
-    items: response.bookingsPage.items.map(mapBooking),
+    ...bookingsPage,
+    items: bookingsPage.items.map(({ warningsJson, ...item }) => ({
+      ...item,
+      warnings: parseJsonObject(warningsJson),
+      comment: item.comment?.trim() ? item.comment : null,
+      adminComment: item.adminComment?.trim() ? item.adminComment : null,
+    })),
   };
 }
 
@@ -112,15 +123,8 @@ function toBookingInput(data: CreateBookingRequestDto) {
   };
 }
 
-type GraphqlCalendarBooking = Omit<
-  BookingCalendarItemDto,
-  "telegramUsername"
-> & {
-  telegramUsername: string | null;
-};
-
 function mapCalendarBooking(
-  booking: GraphqlCalendarBooking,
+  booking: gql.CalendarBookingsQuery["calendarBookings"][number],
 ): BookingCalendarItemDto {
   return {
     ...booking,
@@ -147,80 +151,37 @@ function bookingOverlapsRange(
 
 export const bookingApi = {
   get_page: getBookingsPage,
-  get_user_page: async (userId: number, page = 1): Promise<BookingPage> => {
-    const data = await authenticatedGraphqlRequest<{
-      bookingsPageByUser: Omit<BookingPage, "items"> & {
-        items: GraphqlBooking[];
-      };
-    }>(
-      `query BookingsPageByUser($userId: Int!, $page: Int!) {
-        bookingsPageByUser(userId: $userId, page: $page) {
-          items { ${bookingFields} }
-          totalCount page pageSize
-        }
-      }`,
-      { userId, page },
-    );
-    return {
-      ...data.bookingsPageByUser,
-      items: data.bookingsPageByUser.items.map(mapBooking),
-    };
+  get_user_page: async (userId: number, page = 1): Promise<UserBookingPage> => {
+    const { userBookingHistory } =
+      await authenticatedGraphqlRequest<gql.UserBookingHistoryQuery>(
+        gql.UserBookingHistoryDocument,
+        { userId, page } satisfies gql.UserBookingHistoryQueryVariables,
+      );
+    return userBookingHistory;
   },
-  // The usage history of one unit, most recent use first, ten bookings per page.
   get_item_page: async (
     equipmentItemId: number,
     options: { page: number; search: string; status: string },
-  ): Promise<BookingPage> => {
-    const data = await authenticatedGraphqlRequest<{
-      bookingsPageByEquipmentItem: Omit<BookingPage, "items"> & {
-        items: GraphqlBooking[];
-      };
-    }>(
-      `query BookingsPageByEquipmentItem($equipmentItemId: Int!, $page: Int!, $search: String, $status: BookingStatus) {
-        bookingsPageByEquipmentItem(equipmentItemId: $equipmentItemId, page: $page, search: $search, status: $status) {
-          items { ${bookingFields} }
-          totalCount page pageSize
-        }
-      }`,
-      {
-        equipmentItemId,
-        page: options.page,
-        search: options.search.trim() || null,
-        status: options.status === "all" ? null : options.status,
-      },
-    );
-    return {
-      ...data.bookingsPageByEquipmentItem,
-      items: data.bookingsPageByEquipmentItem.items.map(mapBooking),
-    };
+  ): Promise<EquipmentUsagePage> => {
+    const { equipmentUsage } =
+      await authenticatedGraphqlRequest<gql.EquipmentUsageQuery>(
+        gql.EquipmentUsageDocument,
+        {
+          equipmentItemId,
+          ...pageFilters(options),
+        } satisfies gql.EquipmentUsageQueryVariables,
+      );
+    return equipmentUsage;
   },
   get_calendar: async (startIso?: string, endIso?: string) => {
-    const response = await authenticatedGraphqlRequest<{
-      calendarBookings: GraphqlCalendarBooking[];
-    }>(
-      `
-        query CalendarBookings($start: DateTime, $end: DateTime) {
-          calendarBookings(start: $start, end: $end) {
-            id
-            userName
-            telegramUsername
-            reason
-            startTime
-            endTime
-            status
-            equipment {
-              id
-              modelName
-              inventoryNumber
-            }
-          }
-        }
-      `,
-      {
-        start: startIso ?? null,
-        end: endIso ?? null,
-      },
-    );
+    const response =
+      await authenticatedGraphqlRequest<gql.CalendarBookingsQuery>(
+        gql.CalendarBookingsDocument,
+        {
+          start: startIso ?? null,
+          end: endIso ?? null,
+        } satisfies gql.CalendarBookingsQueryVariables,
+      );
 
     return response.calendarBookings
       .map(mapCalendarBooking)
@@ -251,19 +212,10 @@ export const bookingApi = {
   },
 
   get_by_id: async (id: number) => {
-    const response = await authenticatedGraphqlRequest<{
-      bookingById: GraphqlBooking;
-    }>(
-      `
-        query BookingById($id: Int!) {
-          bookingById(id: $id) {
-            ${bookingFields}
-          }
-        }
-      `,
-      { id },
+    const response = await authenticatedGraphqlRequest<gql.BookingByIdQuery>(
+      gql.BookingByIdDocument,
+      { id } satisfies gql.BookingByIdQueryVariables,
     );
-
     return mapBooking(response.bookingById);
   },
 
@@ -488,7 +440,7 @@ export const bookingApi = {
     return { message: "Бронирование удалено" };
   },
 };
-const bookingStatusNames: Record<number, string> = {
+const bookingStatusNames: Record<number, gql.BookingStatus> = {
   [BookingStatus.Pending]: "Pending",
   [BookingStatus.Cancelled]: "Cancelled",
   [BookingStatus.Approved]: "Approved",
