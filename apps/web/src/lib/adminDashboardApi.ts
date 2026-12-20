@@ -15,4 +15,13 @@ export const adminDashboardApi = {
       );
     return data.adminDashboardSummary;
   },
+
+  async completeOverdueBefore(beforeIso: string): Promise<number> {
+    const data =
+      await authenticatedGraphqlRequest<gql.CompleteOverdueBookingsMutation>(
+        gql.CompleteOverdueBookingsDocument,
+        { before: beforeIso },
+      );
+    return data.completeOverdueBookings;
+  },
 };

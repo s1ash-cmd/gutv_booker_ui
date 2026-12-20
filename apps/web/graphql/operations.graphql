@@ -219,6 +219,7 @@ query EquipmentRecommendations {
 
 fragment AdminDashboardBookingFields on AdminDashboardBooking {
   id
+  revision
   reason
   startTime
   endTime
@@ -237,6 +238,7 @@ query AdminDashboardSummary {
     generatedAt
     pendingBookingsCount
     overdueBookingsCount
+    oldOverdueBookingsCount
     activeBookingsCount
     todayPickupsCount
     todayReturnsCount
@@ -266,4 +268,8 @@ query AdminDashboardSummary {
       authorLogin
     }
   }
+}
+
+mutation CompleteOverdueBookings($before: DateTime!) {
+  completeOverdueBookings(before: $before)
 }

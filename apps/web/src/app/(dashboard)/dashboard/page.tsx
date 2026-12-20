@@ -2,9 +2,11 @@
 
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   Calendar,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -25,6 +27,14 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   type AdminDashboardBooking,
@@ -37,7 +47,9 @@ import {
   formatOverdueDuration,
 } from "@/lib/adminDashboardPresentation";
 import { getAvatarUrl } from "@/lib/avatar";
+import { bookingApi } from "@/lib/bookingApi";
 import {
+  bookingForms,
   formatBookingPeriod,
   pluralize,
   unitForms,
@@ -45,6 +57,8 @@ import {
 import { formatStudioDayTime } from "@/lib/dateFormat";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
+
+const OLD_OVERDUE_THRESHOLD_DAYS = 7;
 
 function UserAvatar({
   name,
@@ -107,60 +121,81 @@ function BookingRow({
   booking,
   meta,
   accent,
+  onComplete,
+  completing,
+  actionsDisabled,
 }: {
   booking: AdminDashboardBooking;
   meta: string;
   accent?: "overdue" | "pending" | "schedule";
+  onComplete?: () => void;
+  completing?: boolean;
+  actionsDisabled?: boolean;
 }) {
   return (
-    <li>
-      <Link
-        href={`/dashboard/bookings/${booking.id}`}
-        className={cn(
-          "flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-secondary/60 focus-visible:outline-2 focus-visible:outline-primary",
-          accent === "overdue" && "bg-destructive/5 hover:bg-destructive/10",
-        )}
-      >
-        <UserAvatar
-          name={booking.userName}
-          login={booking.login}
-          avatarSeed={booking.userAvatarSeed}
-          avatarUrl={booking.userAvatarUrl}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium">
-              {booking.reason}
-            </span>
-            {booking.hasWarnings && (
-              <AlertTriangle
-                aria-label="Есть предупреждения"
-                className="size-3.5 shrink-0 text-orange-600 dark:text-orange-400"
-              />
-            )}
-          </div>
-          <p className="truncate text-xs text-muted-foreground">
-            {booking.userName} · {pluralize(booking.equipmentCount, unitForms)}
-          </p>
-          <p
-            className={cn(
-              "mt-0.5 truncate text-xs",
-              accent === "overdue"
-                ? "font-medium text-destructive"
-                : "text-muted-foreground",
-            )}
+    <li
+      className={cn(
+        "relative flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors focus-within:bg-secondary/60 hover:bg-secondary/60",
+        accent === "overdue" &&
+          "bg-destructive/5 focus-within:bg-destructive/10 hover:bg-destructive/10",
+      )}
+    >
+      <UserAvatar
+        name={booking.userName}
+        login={booking.login}
+        avatarSeed={booking.userAvatarSeed}
+        avatarUrl={booking.userAvatarUrl}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <Link
+            href={`/dashboard/bookings/${booking.id}`}
+            className="block truncate text-sm font-medium outline-none after:absolute after:inset-0 after:content-['']"
           >
-            {meta}
-          </p>
+            {booking.reason}
+          </Link>
+          {booking.hasWarnings && (
+            <AlertTriangle
+              aria-label="Есть предупреждения"
+              className="size-3.5 shrink-0 text-orange-600 dark:text-orange-400"
+            />
+          )}
         </div>
-        <span className="hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">
-          #{booking.id}
-        </span>
+        <p className="truncate text-xs text-muted-foreground">
+          {booking.userName} · {pluralize(booking.equipmentCount, unitForms)}
+        </p>
+        <p
+          className={cn(
+            "mt-0.5 truncate text-xs",
+            accent === "overdue"
+              ? "font-medium text-destructive"
+              : "text-muted-foreground",
+          )}
+        >
+          {meta}
+        </p>
+      </div>
+      <span className="hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">
+        #{booking.id}
+      </span>
+      {onComplete ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={actionsDisabled}
+          onClick={onComplete}
+          className="relative z-10 shrink-0"
+        >
+          <Check className="mr-1 size-3.5" />
+          {completing ? "Завершаю…" : "Завершить"}
+        </Button>
+      ) : (
         <ChevronRight
           aria-hidden="true"
           className="size-4 shrink-0 text-muted-foreground"
         />
-      </Link>
+      )}
     </li>
   );
 }
@@ -170,6 +205,11 @@ function DashboardSummaryContent() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [completingId, setCompletingId] = useState<number | null>(null);
+  const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
+  const [bulkCompleting, setBulkCompleting] = useState(false);
   const requestIdRef = useRef(0);
 
   const loadSummary = useCallback(async (isRefresh = false) => {
@@ -204,9 +244,57 @@ function DashboardSummaryContent() {
     };
   }, [loadSummary]);
 
+  async function handleCompleteBooking(booking: AdminDashboardBooking) {
+    setCompletingId(booking.id);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await bookingApi.complete(booking.id, booking.revision);
+      setActionNotice(`Бронирование #${booking.id} отмечено завершённым.`);
+      await loadSummary(true);
+    } catch (err: unknown) {
+      setActionError(
+        getErrorMessage(
+          err,
+          `Не удалось завершить бронирование #${booking.id}`,
+        ),
+      );
+    } finally {
+      setCompletingId(null);
+    }
+  }
+
+  async function handleBulkCompleteOldOverdue() {
+    if (!summary) return;
+    setBulkCompleting(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const cutoff = new Date(
+        Date.parse(summary.generatedAt) -
+          OLD_OVERDUE_THRESHOLD_DAYS * 24 * 60 * 60 * 1000,
+      ).toISOString();
+      const count = await adminDashboardApi.completeOverdueBefore(cutoff);
+      setBulkDialogOpen(false);
+      setActionNotice(
+        count > 0
+          ? `Закрыто старых просроченных: ${pluralize(count, bookingForms)}.`
+          : "Старых просроченных бронирований не осталось.",
+      );
+      await loadSummary(true);
+    } catch (err: unknown) {
+      setActionError(
+        getErrorMessage(err, "Не удалось закрыть старые бронирования"),
+      );
+    } finally {
+      setBulkCompleting(false);
+    }
+  }
+
   const openFeedbackTotal = summary
     ? summary.newFeedbackCount + summary.inProgressFeedbackCount
     : 0;
+  const anyActionBusy = completingId !== null || bulkCompleting;
 
   return (
     <div className="p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:p-6 md:pb-8">
@@ -226,7 +314,7 @@ function DashboardSummaryContent() {
             <Button
               variant="outline"
               size="sm"
-              disabled={loading || refreshing}
+              disabled={loading || refreshing || anyActionBusy}
               onClick={() => void loadSummary(true)}
             >
               <RefreshCw
@@ -248,6 +336,25 @@ function DashboardSummaryContent() {
             message={error}
             onRetry={() => void loadSummary(Boolean(summary))}
           />
+        )}
+
+        {actionError && <ErrorMessage message={actionError} />}
+
+        {actionNotice && (
+          <output className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              {actionNotice}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setActionNotice(null)}
+            >
+              Скрыть
+            </Button>
+          </output>
         )}
 
         {loading && !summary ? (
@@ -321,7 +428,9 @@ function DashboardSummaryContent() {
                   </div>
                   <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
                     {summary.overdueBookingsCount > 0
-                      ? "Требуется возврат техники"
+                      ? summary.oldOverdueBookingsCount > 0
+                        ? `Из них ${summary.oldOverdueBookingsCount} старше 7 дней`
+                        : "Требуется возврат техники"
                       : "Просроченных возвратов нет"}
                     <ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" />
                   </p>
@@ -397,12 +506,27 @@ function DashboardSummaryContent() {
                         {summary.overdueBookingsCount}
                       </Badge>
                     </div>
-                    <Button asChild size="sm" variant="ghost">
-                      <Link href="/dashboard/bookings?status=Approved">
-                        Все активные
-                        <ArrowRight className="ml-1 size-3.5" />
-                      </Link>
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {summary.oldOverdueBookingsCount > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={anyActionBusy}
+                          onClick={() => setBulkDialogOpen(true)}
+                        >
+                          <Archive className="mr-1.5 size-3.5" />
+                          Закрыть старше {OLD_OVERDUE_THRESHOLD_DAYS} дн. (
+                          {summary.oldOverdueBookingsCount})
+                        </Button>
+                      )}
+                      <Button asChild size="sm" variant="ghost">
+                        <Link href="/dashboard/bookings?status=Approved">
+                          Все активные
+                          <ArrowRight className="ml-1 size-3.5" />
+                        </Link>
+                      </Button>
+                    </div>
                   </div>
                   <ul className="space-y-1.5">
                     {summary.overdueBookings.map((booking) => (
@@ -411,6 +535,9 @@ function DashboardSummaryContent() {
                         booking={booking}
                         accent="overdue"
                         meta={`${formatOverdueDuration(booking.endTime, summary.generatedAt)} · возврат до ${formatStudioDayTime(booking.endTime)} МСК`}
+                        onComplete={() => void handleCompleteBooking(booking)}
+                        completing={completingId === booking.id}
+                        actionsDisabled={anyActionBusy}
                       />
                     ))}
                   </ul>
@@ -625,6 +752,48 @@ function DashboardSummaryContent() {
                   </Button>
                 </div>
               </div>
+
+              <Dialog
+                open={bulkDialogOpen}
+                onOpenChange={(open) => {
+                  if (!bulkCompleting) setBulkDialogOpen(open);
+                }}
+              >
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>
+                      Закрыть старые просроченные бронирования?
+                    </DialogTitle>
+                    <DialogDescription>
+                      В статус «Завершено» перейдут{" "}
+                      {pluralize(summary.oldOverdueBookingsCount, bookingForms)}
+                      , срок возврата которых истёк более{" "}
+                      {OLD_OVERDUE_THRESHOLD_DAYS} дней назад. Уведомления
+                      пользователям в Telegram отправляться не будут, изменения
+                      сохранятся в истории броней.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={bulkCompleting}
+                      onClick={() => setBulkDialogOpen(false)}
+                    >
+                      Отмена
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={bulkCompleting}
+                      onClick={() => void handleBulkCompleteOldOverdue()}
+                    >
+                      {bulkCompleting
+                        ? "Закрываю…"
+                        : `Завершить (${summary.oldOverdueBookingsCount})`}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
             </>
           )
         )}

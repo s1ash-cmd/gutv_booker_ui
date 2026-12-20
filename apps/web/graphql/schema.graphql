@@ -5,6 +5,7 @@ schema {
 
 type AdminDashboardBooking {
   id: Int!
+  revision: Int!
   reason: String!
   startTime: DateTime!
   endTime: DateTime!
@@ -32,6 +33,7 @@ type AdminDashboardSummary {
   generatedAt: DateTime!
   pendingBookingsCount: Int!
   overdueBookingsCount: Int!
+  oldOverdueBookingsCount: Int!
   activeBookingsCount: Int!
   todayPickupsCount: Int!
   todayReturnsCount: Int!
@@ -344,6 +346,7 @@ type Mutation {
   approveBooking(bookingId: Int! expectedRevision: Int! adminComment: String): Booking! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
   rejectBooking(bookingId: Int! expectedRevision: Int! adminComment: String): Booking! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
   completeBooking(id: Int! expectedRevision: Int!): Booking! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  completeOverdueBookings(before: DateTime!): Int! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
   deleteBooking(id: Int! expectedRevision: Int!): Boolean! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
   cancelBooking(id: Int! expectedRevision: Int! adminComment: String): Booking! @authorize @cost(weight: "10")
   setCartDetails(input: UpdateCartDetailsInput! expectedEditingBookingId: Int expectedEditingRevision: Int expectedCartRevision: Int): Cart! @authorize @cost(weight: "10")

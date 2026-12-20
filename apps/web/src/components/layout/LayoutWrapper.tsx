@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { Header } from "@/components/layout/Header";
 import {
   ADMIN_NAV_ITEMS,
+  ADMIN_OVERVIEW_ITEM,
   getActiveHref,
   MY_BOOKINGS_ITEM,
 } from "@/components/layout/navigation";
@@ -18,7 +19,7 @@ export function LayoutWrapper({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const showSidebar = pathname?.startsWith("/dashboard");
   const menuItems = isAdminRole(user?.role)
-    ? [MY_BOOKINGS_ITEM, ...ADMIN_NAV_ITEMS]
+    ? [ADMIN_OVERVIEW_ITEM, MY_BOOKINGS_ITEM, ...ADMIN_NAV_ITEMS]
     : [MY_BOOKINGS_ITEM];
   const activeHref = getActiveHref(
     pathname,

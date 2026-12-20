@@ -4,6 +4,7 @@ import {
   Calendar,
   CalendarDays,
   Home,
+  LayoutDashboard,
   Megaphone,
   MessageSquare,
   Package,
@@ -24,6 +25,12 @@ export const MY_BOOKINGS_ITEM = {
   icon: Package,
 };
 
+export const ADMIN_OVERVIEW_ITEM = {
+  name: "Сводка",
+  href: "/dashboard",
+  icon: LayoutDashboard,
+};
+
 export const ADMIN_NAV_ITEMS = [
   { name: "Все бронирования", href: "/dashboard/bookings", icon: Calendar },
   { name: "Оборудование", href: "/dashboard/equipment", icon: Package },
@@ -37,6 +44,9 @@ export function getInitials(login: string) {
 
 export function isCurrentPath(pathname: string, href: string) {
   if (href === "/") return pathname === href;
+  if (href === "/dashboard") {
+    return pathname === href || pathname === `${href}/`;
+  }
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
