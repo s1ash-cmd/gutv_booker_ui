@@ -1,4 +1,5 @@
 import { authenticatedGraphqlRequest, readSession } from "./authApi";
+import { queryCache } from "./queryCache";
 
 export const feedbackStatuses = {
   NEW: "Новое",
@@ -108,17 +109,38 @@ export const feedbackApi = {
         throw new Error("Сессия изменилась. Войдите снова");
     }
 
-    for (const [position, file] of files.entries()) {
-      requireSameSession();
-      const imageBase64 = await readPhoto(file);
-      requireSameSession();
-      await authenticatedGraphqlRequest(
-        `mutation UploadFeedbackPhoto($requestId: UUID!, $position: Int!, $name: String!, $imageBase64: String!) {
-          uploadFeedbackPhoto(requestId: $requestId, position: $position, name: $name, imageBase64: $imageBase64)
-        }`,
-        { requestId, position, name: file.name, imageBase64 },
+    const concurrency = Math.min(3, files.length);
+    let nextIndex = 0;
+    let completed = 0;
+    let aborted = false;
+    async function uploadWorker() {
+      while (!aborted && nextIndex < files.length) {
+        const position = nextIndex++;
+        const file = files[position];
+        try {
+          requireSameSession();
+          const imageBase64 = await readPhoto(file);
+          if (aborted) return;
+          requireSameSession();
+          await authenticatedGraphqlRequest(
+            `mutation UploadFeedbackPhoto($requestId: UUID!, $position: Int!, $name: String!, $imageBase64: String!) {
+              uploadFeedbackPhoto(requestId: $requestId, position: $position, name: $name, imageBase64: $imageBase64)
+            }`,
+            { requestId, position, name: file.name, imageBase64 },
+          );
+          if (aborted) return;
+          completed += 1;
+          onPhotoUploaded(completed);
+        } catch (error) {
+          aborted = true;
+          throw error;
+        }
+      }
+    }
+    if (concurrency > 0) {
+      await Promise.all(
+        Array.from({ length: concurrency }, () => uploadWorker()),
       );
-      onPhotoUploaded(position + 1);
     }
     requireSameSession();
     const result = await authenticatedGraphqlRequest<{
@@ -129,6 +151,7 @@ export const feedbackApi = {
       }`,
       { requestId, kind, subject, message, photoCount: files.length },
     );
+    queryCache.invalidate("dashboard:");
     return result.createFeedback;
   },
 
@@ -146,6 +169,7 @@ export const feedbackApi = {
       }`,
       { id, revision, status, reply },
     );
+    queryCache.invalidate("dashboard:");
     return result.updateFeedback;
   },
 

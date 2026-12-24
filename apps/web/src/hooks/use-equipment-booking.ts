@@ -79,7 +79,15 @@ export function useEquipmentBooking(
 
   async function select(model: EqModelResponseDto, count = counts[model.id]) {
     if (!user) {
-      router.push("/login");
+      const currentPath =
+        typeof window !== "undefined"
+          ? `${window.location.pathname}${window.location.search}`
+          : "/";
+      router.push(
+        currentPath && currentPath !== "/"
+          ? `/login?next=${encodeURIComponent(currentPath)}`
+          : "/login",
+      );
       return;
     }
     if (!canBookEquipment(user.role)) {

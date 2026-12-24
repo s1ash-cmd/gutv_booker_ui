@@ -1,10 +1,10 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { PasswordResetDialog } from "@/components/auth/PasswordResetDialog";
 import { BrandLogo } from "@/components/layout/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,7 +12,30 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/AuthContext";
 import { authApi } from "@/lib/authApi";
+import { readFrom } from "@/lib/backLink";
 import { userApi } from "@/lib/userApi";
+
+const PasswordResetDialog = dynamic(
+  () =>
+    import("@/components/auth/PasswordResetDialog").then(
+      (mod) => mod.PasswordResetDialog,
+    ),
+  { ssr: false },
+);
+
+function getSafeNextPath(value: string | null): string {
+  const safe = readFrom(value);
+  if (
+    !safe ||
+    safe === "/login" ||
+    safe.startsWith("/login?") ||
+    safe === "/register" ||
+    safe.startsWith("/register?")
+  ) {
+    return "/";
+  }
+  return safe;
+}
 
 export function LoginForm() {
   const loginForm = useRef<HTMLFormElement>(null);
@@ -79,11 +102,7 @@ export function LoginForm() {
       });
 
       const next = new URLSearchParams(window.location.search).get("next");
-      const feedbackReturn =
-        next &&
-        (next === "/feedback" ||
-          /^\/dashboard\/feedback(?:\?id=[1-9]\d{0,9})?$/.test(next));
-      router.push(feedbackReturn ? next : "/");
+      router.push(getSafeNextPath(next));
     } catch (error) {
       if (!(error instanceof Error && error.name === "SessionChangedError")) {
         // Failed cleanup must not clear a newer login or claim the server session
@@ -110,16 +129,22 @@ export function LoginForm() {
 
   return (
     <div className="flex w-full items-center justify-center p-4">
-      <Card className="w-full max-w-[600px] md:max-w-[400px] lg:max-w-[600px]">
+      <Card className="w-full max-w-md">
         <CardContent className="pt-6">
-          <div className="flex justify-center mb-6">
-            <BrandLogo className="h-[200px] w-[200px]" />
+          <div className="mb-6 flex justify-center">
+            <Link
+              href="/"
+              aria-label="На главную"
+              className="rounded-xl transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <BrandLogo className="h-24 w-24 sm:h-28 sm:w-28" />
+            </Link>
           </div>
 
           <form ref={loginForm} onSubmit={onSubmit} className="space-y-4">
             {errors.form && (
               <div
-                className="text-sm md:text-base lg:text-lg text-destructive bg-destructive/10 p-3 rounded-md border border-destructive/20"
+                className="text-sm text-destructive bg-destructive/10 p-3 rounded-md border border-destructive/20"
                 role="alert"
               >
                 {errors.form}
@@ -127,7 +152,7 @@ export function LoginForm() {
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="login" className="md:text-base lg:text-lg">
+              <Label htmlFor="login">
                 Логин <span className="text-destructive">*</span>
               </Label>
               <Input
@@ -141,7 +166,7 @@ export function LoginForm() {
                   setLoginValue(event.target.value);
                   clearError("login");
                 }}
-                className={`md:text-base lg:text-lg ${errors.login ? "border-destructive" : ""}`}
+                className={errors.login ? "border-destructive" : ""}
                 disabled={isLoading}
                 aria-invalid={Boolean(errors.login)}
                 aria-describedby={errors.login ? "login-error" : undefined}
@@ -149,7 +174,7 @@ export function LoginForm() {
               {errors.login && (
                 <p
                   id="login-error"
-                  className="text-sm md:text-base lg:text-lg text-destructive"
+                  className="text-sm text-destructive"
                   role="alert"
                 >
                   {errors.login}
@@ -158,7 +183,7 @@ export function LoginForm() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="password" className="md:text-base lg:text-lg">
+              <Label htmlFor="password">
                 Пароль <span className="text-destructive">*</span>
               </Label>
               <div className="relative">
@@ -169,7 +194,7 @@ export function LoginForm() {
                   placeholder="Не менее 8 символов"
                   autoComplete="current-password"
                   onChange={() => clearError("password")}
-                  className={`pr-10 md:text-base lg:text-lg ${errors.password ? "border-destructive" : ""}`}
+                  className={`pr-10 ${errors.password ? "border-destructive" : ""}`}
                   disabled={isLoading}
                   aria-invalid={Boolean(errors.password)}
                   aria-describedby={
@@ -192,7 +217,7 @@ export function LoginForm() {
               {errors.password && (
                 <p
                   id="password-error"
-                  className="text-sm md:text-base lg:text-lg text-destructive"
+                  className="text-sm text-destructive"
                   role="alert"
                 >
                   {errors.password}
@@ -202,7 +227,7 @@ export function LoginForm() {
 
             <Button
               type="submit"
-              className="w-full md:text-base lg:text-lg"
+              className="w-full"
               size="lg"
               disabled={isLoading}
             >
@@ -213,7 +238,6 @@ export function LoginForm() {
             <Button
               type="button"
               variant="link"
-              className="dark:text-blue-300"
               disabled={isLoading}
               onClick={() => setShowReset(true)}
             >
@@ -234,11 +258,11 @@ export function LoginForm() {
             />
           )}
 
-          <div className="text-center mt-6 text-sm md:text-base lg:text-lg">
+          <div className="text-center mt-6 text-sm">
             <span className="text-muted-foreground">Нет аккаунта? </span>
             <Link
               href="/register"
-              className="text-primary hover:underline font-medium"
+              className="text-primary-text hover:underline font-medium"
             >
               Зарегистрироваться
             </Link>

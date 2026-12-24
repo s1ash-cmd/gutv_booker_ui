@@ -9,6 +9,7 @@ import {
   ADMIN_OVERVIEW_ITEM,
   getActiveHref,
   MY_BOOKINGS_ITEM,
+  PROFILE_NAV_ITEM,
 } from "@/components/layout/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { isAdminRole } from "@/lib/roles";
@@ -19,8 +20,13 @@ export function LayoutWrapper({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const showSidebar = pathname?.startsWith("/dashboard");
   const menuItems = isAdminRole(user?.role)
-    ? [ADMIN_OVERVIEW_ITEM, MY_BOOKINGS_ITEM, ...ADMIN_NAV_ITEMS]
-    : [MY_BOOKINGS_ITEM];
+    ? [
+        ADMIN_OVERVIEW_ITEM,
+        MY_BOOKINGS_ITEM,
+        ...ADMIN_NAV_ITEMS,
+        PROFILE_NAV_ITEM,
+      ]
+    : [MY_BOOKINGS_ITEM, PROFILE_NAV_ITEM];
   const activeHref = getActiveHref(
     pathname,
     menuItems.map((item) => item.href),
@@ -37,16 +43,16 @@ export function LayoutWrapper({ children }: { children: ReactNode }) {
         {user && (
           <nav
             aria-label="Личный кабинет"
-            className="hidden border-b border-border/50 bg-background lg:block"
+            className="border-b border-border/50 bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/80"
           >
-            <div className="container mx-auto flex flex-wrap gap-1 px-4 py-2 md:px-8">
+            <div className="container mx-auto flex flex-nowrap gap-1 overflow-x-auto px-4 py-2 md:px-8 lg:flex-wrap">
               {menuItems.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
                   aria-current={activeHref === item.href ? "page" : undefined}
                   className={cn(
-                    "inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                    "inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors lg:py-2",
                     activeHref === item.href
                       ? "bg-secondary text-foreground"
                       : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground",

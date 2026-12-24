@@ -15,7 +15,10 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/contexts/AuthContext";
+import { useHoverPrefetch } from "@/hooks/use-hover-prefetch";
 import { getAvatarUrl } from "@/lib/avatar";
+import { prefetchUserDetail, USER_LIST_TTL_MS } from "@/lib/prefetch";
+import { invalidateUserCaches, queryCache } from "@/lib/queryCache";
 import { getRoleLabel, hasRoninAccess } from "@/lib/roles";
 import { userApi } from "@/lib/userApi";
 import { getErrorMessage } from "@/lib/userFacingMessages";
@@ -86,6 +89,85 @@ function StatusLabel() {
 const columns =
   "md:grid md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1fr)_3.5rem_minmax(0,1fr)_1rem] md:gap-x-4";
 
+function UserListRow({
+  user,
+  isSelf,
+  roninBusy,
+  onToggleRonin,
+}: {
+  user: UserResponseDto;
+  isSelf: boolean;
+  roninBusy: boolean;
+  onToggleRonin: (user: UserResponseDto) => void;
+}) {
+  const prefetchHandlers = useHoverPrefetch(() => prefetchUserDetail(user.id));
+
+  return (
+    <li
+      className={cn(
+        "relative flex min-h-14 items-center gap-3 px-4 py-2 transition-colors focus-within:bg-secondary/50 hover:bg-secondary/50",
+        columns,
+      )}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <UserAvatar user={user} />
+        <div className="min-w-0">
+          <Link
+            href={`/dashboard/users/${user.id}`}
+            prefetch={false}
+            {...prefetchHandlers}
+            className="block truncate text-sm outline-none after:absolute after:inset-0 after:content-['']"
+          >
+            {user.name}
+            {isSelf && (
+              <span className="ml-1.5 text-xs text-muted-foreground">· вы</span>
+            )}
+          </Link>
+          <p className="truncate text-xs text-muted-foreground">
+            {user.banned ? (
+              <span className="text-destructive">
+                <span className="md:hidden">Забанен · </span>
+                {user.banReason?.trim() || "Без причины"}
+              </span>
+            ) : (
+              <>
+                @{user.login}
+                <span className="md:hidden"> · {getRoleLabel(user.role)}</span>
+              </>
+            )}
+          </p>
+        </div>
+      </div>
+      <span className="hidden truncate text-sm text-muted-foreground md:block">
+        {user.telegramUsername ? `@${user.telegramUsername}` : "—"}
+      </span>
+      <span className="hidden truncate text-sm text-muted-foreground md:block">
+        {getRoleLabel(user.role)}
+      </span>
+      <div className="relative z-10 flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground md:justify-center">
+        <span aria-hidden="true" className="md:hidden">
+          Ronin
+        </span>
+        <Switch
+          checked={hasRoninAccess(user.role)}
+          disabled={isSelf || user.role === "Admin" || roninBusy}
+          onCheckedChange={() => onToggleRonin(user)}
+          aria-label={
+            user.role === "Admin"
+              ? `${user.name}: у администратора доступ к Ronin есть всегда`
+              : `Доступ к Ronin для ${user.name}`
+          }
+        />
+      </div>
+      <span className="hidden md:block">{user.banned && <StatusLabel />}</span>
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted-foreground"
+      />
+    </li>
+  );
+}
+
 export default function UsersPage() {
   return (
     <AdminOnly>
@@ -118,35 +200,57 @@ function UsersList() {
     return () => clearTimeout(timer);
   }, [searchQuery, search]);
 
-  const loadUsers = useCallback(async () => {
-    const requestId = ++latestRequest.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await userApi.get_page({
-        page,
-        search,
-        group: tabGroups[tab],
-        descending: sortOrder === "desc",
-      });
-      if (requestId === latestRequest.current) setResult(data);
-    } catch (err: unknown) {
-      if (requestId !== latestRequest.current) return;
-      console.error("Ошибка загрузки пользователей:", err);
-      setError(
-        getErrorMessage(
-          err,
-          "Не удалось загрузить пользователей. Попробуйте позже.",
-        ),
-      );
-      setResult((current) => ({ ...current, items: [], totalCount: 0 }));
-    } finally {
-      if (requestId === latestRequest.current) setLoading(false);
-    }
-  }, [page, search, tab, sortOrder]);
+  const loadUsers = useCallback(
+    async (force = false) => {
+      const requestId = ++latestRequest.current;
+      const group = tabGroups[tab];
+      const descending = sortOrder === "desc";
+      const cacheKey = `users:page:${page}:${group}:${descending}:${search}`;
+      const cached = !force ? queryCache.peek<UserPage>(cacheKey) : null;
+      if (cached) {
+        setResult(cached.data);
+        setLoading(false);
+        setError(null);
+        if (cached.fresh) return;
+      } else {
+        setLoading(true);
+        setError(null);
+      }
+
+      try {
+        const data = await queryCache.getOrFetch(
+          cacheKey,
+          () =>
+            userApi.get_page({
+              page,
+              search,
+              group,
+              descending,
+            }),
+          { ttlMs: USER_LIST_TTL_MS, force },
+        );
+        if (requestId === latestRequest.current) setResult(data);
+      } catch (err: unknown) {
+        if (requestId !== latestRequest.current) return;
+        console.error("Ошибка загрузки пользователей:", err);
+        if (!cached) {
+          setError(
+            getErrorMessage(
+              err,
+              "Не удалось загрузить пользователей. Попробуйте позже.",
+            ),
+          );
+          setResult((current) => ({ ...current, items: [], totalCount: 0 }));
+        }
+      } finally {
+        if (requestId === latestRequest.current) setLoading(false);
+      }
+    },
+    [page, search, tab, sortOrder],
+  );
 
   useEffect(() => {
-    void loadUsers();
+    void loadUsers(false);
     return () => {
       latestRequest.current++;
     };
@@ -159,8 +263,9 @@ function UsersList() {
     try {
       if (hasRoninAccess(user.role)) await userApi.make_user(user.id);
       else await userApi.grant_ronin(user.id);
+      invalidateUserCaches();
       // The person may move to another tab, and the tab counts change with them.
-      await loadUsers();
+      await loadUsers(true);
     } catch (err: unknown) {
       setError(getErrorMessage(err, "Не удалось изменить доступ к Ronin"));
     } finally {
@@ -175,7 +280,7 @@ function UsersList() {
   const SortIcon = sortOrder === "asc" ? ArrowUp : ArrowDown;
 
   return (
-    <div className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+    <div className="bg-background px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:pb-6">
       <div className="mx-auto max-w-5xl">
         <div className="mb-4">
           <h1 className="text-xl font-bold sm:text-2xl">Пользователи</h1>
@@ -233,7 +338,7 @@ function UsersList() {
         {error && (
           <ErrorMessage
             message={error}
-            onRetry={() => void loadUsers()}
+            onRetry={() => void loadUsers(true)}
             className="mb-4"
           />
         )}
@@ -279,85 +384,15 @@ function UsersList() {
             </p>
           ) : (
             <ul className="divide-y divide-border">
-              {visibleUsers.map((user) => {
-                const isSelf = me?.id === String(user.id);
-                return (
-                  <li
-                    key={user.id}
-                    className={cn(
-                      "relative flex min-h-14 items-center gap-3 px-4 py-2 transition-colors focus-within:bg-secondary/50 hover:bg-secondary/50",
-                      columns,
-                    )}
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <UserAvatar user={user} />
-                      <div className="min-w-0">
-                        <Link
-                          href={`/dashboard/users/${user.id}`}
-                          className="block truncate text-sm outline-none after:absolute after:inset-0 after:content-['']"
-                        >
-                          {user.name}
-                          {isSelf && (
-                            <span className="ml-1.5 text-xs text-muted-foreground">
-                              · вы
-                            </span>
-                          )}
-                        </Link>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {user.banned ? (
-                            <span className="text-destructive">
-                              <span className="md:hidden">Забанен · </span>
-                              {user.banReason?.trim() || "Без причины"}
-                            </span>
-                          ) : (
-                            <>
-                              @{user.login}
-                              <span className="md:hidden">
-                                {" "}
-                                · {getRoleLabel(user.role)}
-                              </span>
-                            </>
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="hidden truncate text-sm text-muted-foreground md:block">
-                      {user.telegramUsername
-                        ? `@${user.telegramUsername}`
-                        : "—"}
-                    </span>
-                    <span className="hidden truncate text-sm text-muted-foreground md:block">
-                      {getRoleLabel(user.role)}
-                    </span>
-                    <div className="relative z-10 flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground md:justify-center">
-                      <span aria-hidden="true" className="md:hidden">
-                        Ronin
-                      </span>
-                      <Switch
-                        checked={hasRoninAccess(user.role)}
-                        disabled={
-                          isSelf ||
-                          user.role === "Admin" ||
-                          roninBusyId === user.id
-                        }
-                        onCheckedChange={() => void toggleRonin(user)}
-                        aria-label={
-                          user.role === "Admin"
-                            ? `${user.name}: у администратора доступ к Ronin есть всегда`
-                            : `Доступ к Ronin для ${user.name}`
-                        }
-                      />
-                    </div>
-                    <span className="hidden md:block">
-                      {user.banned && <StatusLabel />}
-                    </span>
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="size-4 shrink-0 text-muted-foreground"
-                    />
-                  </li>
-                );
-              })}
+              {visibleUsers.map((user) => (
+                <UserListRow
+                  key={user.id}
+                  user={user}
+                  isSelf={me?.id === String(user.id)}
+                  roninBusy={roninBusyId === user.id}
+                  onToggleRonin={(target) => void toggleRonin(target)}
+                />
+              ))}
             </ul>
           )}
         </div>

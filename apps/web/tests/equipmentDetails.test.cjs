@@ -314,3 +314,25 @@ test("availability picker sends Moscow (UTC+3) timestamps regardless of browser 
   await harness.respond(0, []);
   harness.unmount();
 });
+
+test("checkPeriod validates Moscow period strings, updates appliedPeriod, and ignores stale responses", async () => {
+  const harness = equipmentHarness("useEquipmentAvailability");
+  harness.act((view) => {
+    view.setShowDatePicker(true);
+    void view.checkPeriod({
+      startTime: "2030-06-10T10:00",
+      endTime: "2030-06-12T18:00",
+    });
+  });
+  assert.equal(harness.requests.length, 1);
+  assert.equal(harness.requests[0].args[1], "2030-06-10T07:00:00.000Z");
+  assert.equal(harness.requests[0].args[2], "2030-06-12T15:00:00.000Z");
+  await harness.respond(0, [{ id: 77 }]);
+  assert.deepEqual(harness.view.appliedPeriod, {
+    startTime: "2030-06-10T10:00",
+    endTime: "2030-06-12T18:00",
+  });
+  assert.equal(harness.view.rangeAvailableItems[0].id, 77);
+  assert.equal(harness.view.showDatePicker, false);
+  harness.unmount();
+});

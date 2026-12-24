@@ -15,6 +15,12 @@ import {
   mapEquipmentModel as mapModel,
   equipmentModelFields as modelFields,
 } from "./graphqlMappers";
+import { invalidateEquipmentCaches, queryCache } from "./queryCache";
+
+const CATALOG_TTL_MS = 30_000;
+const RECOMMENDATIONS_TTL_MS = 60_000;
+const ITEMS_TTL_MS = 30_000;
+const DETAILS_TTL_MS = 15_000;
 
 type GraphqlEquipmentModelWithItems = GraphqlEquipmentModel & {
   items: GraphqlEquipmentItem[];
@@ -41,16 +47,37 @@ function buildEquipmentInputVariables(data: CreateEqModelRequestDto) {
 }
 
 export const equipmentApi = {
-  get_catalog: async (onlyMine: boolean) => {
-    const { equipmentCatalog } =
-      await authenticatedGraphqlRequest<gql.EquipmentCatalogQuery>(
-        gql.EquipmentCatalogDocument,
-        { onlyMine } satisfies gql.EquipmentCatalogQueryVariables,
+  peek_catalog: (onlyMine: boolean) =>
+    queryCache.peek<CatalogModel[]>(`equipment:catalog:${onlyMine}`, {
+      persist: true,
+    }),
+
+  get_catalog: async (onlyMine: boolean, options?: { force?: boolean }) => {
+    const data = await queryCache.getOrFetch(
+      `equipment:catalog:${onlyMine}`,
+      async () => {
+        const { equipmentCatalog } =
+          await authenticatedGraphqlRequest<gql.EquipmentCatalogQuery>(
+            gql.EquipmentCatalogDocument,
+            { onlyMine } satisfies gql.EquipmentCatalogQueryVariables,
+          );
+        return equipmentCatalog.map((entry) => ({
+          ...mapModel(entry),
+          itemsCount: entry.itemsCount,
+        }));
+      },
+      { ttlMs: CATALOG_TTL_MS, force: options?.force, persist: true },
+    );
+    if (!onlyMine) {
+      // Full catalog already contains all fields needed for recommendations and inventory counts.
+      queryCache.set("equipment:recommendations", data, RECOMMENDATIONS_TTL_MS);
+      queryCache.set(
+        "equipment:inventory-counts",
+        Object.fromEntries(data.map(({ id, itemsCount }) => [id, itemsCount])),
+        RECOMMENDATIONS_TTL_MS,
       );
-    return equipmentCatalog.map((entry) => ({
-      ...mapModel(entry),
-      itemsCount: entry.itemsCount,
-    }));
+    }
+    return data;
   },
 
   get_availability_counts: async (start: string, end: string) => {
@@ -64,15 +91,22 @@ export const equipmentApi = {
     );
   },
 
-  get_inventory_counts: async (): Promise<Record<number, number>> => {
-    const { equipmentCatalog } =
-      await graphqlRequest<gql.EquipmentInventoryCountsQuery>(
-        gql.EquipmentInventoryCountsDocument,
-      );
-    return Object.fromEntries(
-      equipmentCatalog.map(({ id, itemsCount }) => [id, itemsCount]),
-    );
-  },
+  get_inventory_counts: async (options?: {
+    force?: boolean;
+  }): Promise<Record<number, number>> =>
+    queryCache.getOrFetch(
+      "equipment:inventory-counts",
+      async () => {
+        const { equipmentCatalog } =
+          await graphqlRequest<gql.EquipmentInventoryCountsQuery>(
+            gql.EquipmentInventoryCountsDocument,
+          );
+        return Object.fromEntries(
+          equipmentCatalog.map(({ id, itemsCount }) => [id, itemsCount]),
+        );
+      },
+      { ttlMs: RECOMMENDATIONS_TTL_MS, force: options?.force },
+    ),
 
   upload_photo: async (modelId: number, photo: Blob) => {
     if (photo.size > 5 * 1024 * 1024)
@@ -105,6 +139,7 @@ export const equipmentApi = {
       }`,
       { modelId, imageBase64 },
     );
+    invalidateEquipmentCaches();
     return response.uploadEquipmentPhoto;
   },
 
@@ -115,6 +150,7 @@ export const equipmentApi = {
       }`,
       { modelId, photoId },
     );
+    invalidateEquipmentCaches();
   },
 
   create_model: async (data: CreateEqModelRequestDto) => {
@@ -131,6 +167,7 @@ export const equipmentApi = {
       { input: buildEquipmentInputVariables(data) },
     );
 
+    invalidateEquipmentCaches();
     return mapModel(response.createEquipmentModel);
   },
 
@@ -156,15 +193,30 @@ export const equipmentApi = {
     })) as EqModelWithItemsDto[];
   },
 
-  get_recommendations: async () => {
-    const { equipmentCatalog } =
-      await graphqlRequest<gql.EquipmentRecommendationsQuery>(
-        gql.EquipmentRecommendationsDocument,
-      );
-    return equipmentCatalog.map((entry) => ({
-      ...mapModel({ ...entry, description: "" }),
-      itemsCount: entry.itemsCount,
-    }));
+  peek_recommendations: () =>
+    queryCache.peek<CatalogModel[]>("equipment:recommendations"),
+
+  get_recommendations: async (options?: { force?: boolean }) => {
+    const data = await queryCache.getOrFetch(
+      "equipment:recommendations",
+      async () => {
+        const { equipmentCatalog } =
+          await graphqlRequest<gql.EquipmentRecommendationsQuery>(
+            gql.EquipmentRecommendationsDocument,
+          );
+        return equipmentCatalog.map((entry) => ({
+          ...mapModel({ ...entry, description: "" }),
+          itemsCount: entry.itemsCount,
+        }));
+      },
+      { ttlMs: RECOMMENDATIONS_TTL_MS, force: options?.force },
+    );
+    queryCache.set(
+      "equipment:inventory-counts",
+      Object.fromEntries(data.map(({ id, itemsCount }) => [id, itemsCount])),
+      RECOMMENDATIONS_TTL_MS,
+    );
+    return data;
   },
 
   get_all_models: async () => {
@@ -184,19 +236,36 @@ export const equipmentApi = {
     return response.allEquipmentModels.map(mapModel);
   },
 
-  get_details: async (id: number) => {
-    const { equipmentModelById, equipmentItemsByModel } =
-      await graphqlRequest<gql.EquipmentDetailsQuery>(
-        gql.EquipmentDetailsDocument,
-        { id } satisfies gql.EquipmentDetailsQueryVariables,
-      );
-    return {
-      model: mapModel(equipmentModelById),
-      items: equipmentItemsByModel.map((item) =>
-        mapItem({ ...item, eqModel: equipmentModelById }),
-      ),
-    };
+  peek_details: (id: number) =>
+    queryCache.peek<{
+      model: ReturnType<typeof mapModel>;
+      items: ReturnType<typeof mapItem>[];
+    }>(`equipment:details:${id}`),
+
+  prefetch_details: (id: number) => {
+    if (!Number.isInteger(id) || id <= 0) return;
+    if (queryCache.peek(`equipment:details:${id}`)?.fresh) return;
+    void equipmentApi.get_details(id).catch(() => undefined);
   },
+
+  get_details: async (id: number, options?: { force?: boolean }) =>
+    queryCache.getOrFetch(
+      `equipment:details:${id}`,
+      async () => {
+        const { equipmentModelById, equipmentItemsByModel } =
+          await graphqlRequest<gql.EquipmentDetailsQuery>(
+            gql.EquipmentDetailsDocument,
+            { id } satisfies gql.EquipmentDetailsQueryVariables,
+          );
+        return {
+          model: mapModel(equipmentModelById),
+          items: equipmentItemsByModel.map((item) =>
+            mapItem({ ...item, eqModel: equipmentModelById }),
+          ),
+        };
+      },
+      { ttlMs: DETAILS_TTL_MS, force: options?.force },
+    ),
 
   get_model_by_name: async (name: string) => {
     const response = await graphqlRequest<{
@@ -301,6 +370,7 @@ export const equipmentApi = {
       },
     );
 
+    invalidateEquipmentCaches();
     return "Модель оборудования обновлена";
   },
 
@@ -327,6 +397,7 @@ export const equipmentApi = {
       },
     );
 
+    invalidateEquipmentCaches();
     return mapModel(response.updateEquipmentModelProperties);
   },
 
@@ -340,6 +411,7 @@ export const equipmentApi = {
       { id },
     );
 
+    invalidateEquipmentCaches();
     return "Модель оборудования удалена";
   },
 
@@ -357,24 +429,33 @@ export const equipmentApi = {
       { equipmentModelId },
     );
 
+    invalidateEquipmentCaches();
     return mapItem(response.createEquipmentItem);
   },
 
-  get_all_items: async () => {
-    const response = await graphqlRequest<{
-      allEquipmentItems: GraphqlEquipmentItem[];
-    }>(
-      `
-        query AllEquipmentItems {
-          allEquipmentItems {
-            ${itemFields}
-          }
-        }
-      `,
-    );
+  peek_all_items: () =>
+    queryCache.peek<ReturnType<typeof mapItem>[]>("equipment:all-items"),
 
-    return response.allEquipmentItems.map(mapItem);
-  },
+  get_all_items: async (options?: { force?: boolean }) =>
+    queryCache.getOrFetch(
+      "equipment:all-items",
+      async () => {
+        const response = await graphqlRequest<{
+          allEquipmentItems: GraphqlEquipmentItem[];
+        }>(
+          `
+            query AllEquipmentItems {
+              allEquipmentItems {
+                ${itemFields}
+              }
+            }
+          `,
+        );
+
+        return response.allEquipmentItems.map(mapItem);
+      },
+      { ttlMs: ITEMS_TTL_MS, force: options?.force },
+    ),
 
   get_item_by_id: async (id: number) => {
     const response = await graphqlRequest<{
@@ -425,6 +506,7 @@ export const equipmentApi = {
       { id },
     );
 
+    invalidateEquipmentCaches();
     return "Доступность экземпляра обновлена";
   },
 
@@ -438,6 +520,7 @@ export const equipmentApi = {
       { id },
     );
 
+    invalidateEquipmentCaches();
     return "Экземпляр оборудования удален";
   },
 };

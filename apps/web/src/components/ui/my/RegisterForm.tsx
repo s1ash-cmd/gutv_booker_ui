@@ -209,10 +209,16 @@ export function RegisterForm() {
 
   return (
     <div className="flex w-full items-center justify-center p-4">
-      <Card className="w-full max-w-[750px] md:max-w-[500px] lg:max-w-[750px]">
+      <Card className="w-full max-w-lg">
         <CardContent className="pt-6">
-          <div className="flex justify-center mb-6">
-            <BrandLogo className="h-[180px] w-[180px]" />
+          <div className="mb-6 flex justify-center">
+            <Link
+              href="/"
+              aria-label="На главную"
+              className="rounded-xl transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <BrandLogo className="h-24 w-24 sm:h-28 sm:w-28" />
+            </Link>
           </div>
 
           <form onSubmit={onSubmit} className="space-y-4">
@@ -227,7 +233,7 @@ export function RegisterForm() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="firstName" className="md:text-lg lg:text-lg">
+                <Label htmlFor="firstName">
                   Имя <span className="text-destructive">*</span>
                 </Label>
                 <Input
@@ -237,7 +243,7 @@ export function RegisterForm() {
                   placeholder="Иван"
                   autoComplete="given-name"
                   onChange={() => clearError("firstName")}
-                  className={`${errors.firstName ? "border-destructive" : ""} text-base lg:text-lg`}
+                  className={errors.firstName ? "border-destructive" : ""}
                   disabled={isLoading}
                   aria-invalid={Boolean(errors.firstName)}
                   aria-describedby={
@@ -247,7 +253,7 @@ export function RegisterForm() {
                 {errors.firstName && (
                   <p
                     id="first-name-error"
-                    className="text-sm md:text-base lg:text-base text-destructive"
+                    className="text-sm text-destructive"
                     role="alert"
                   >
                     {errors.firstName}
@@ -256,7 +262,7 @@ export function RegisterForm() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="lastName" className="md:text-lg lg:text-lg">
+                <Label htmlFor="lastName">
                   Фамилия <span className="text-destructive">*</span>
                 </Label>
                 <Input
@@ -266,7 +272,7 @@ export function RegisterForm() {
                   placeholder="Иванов"
                   autoComplete="family-name"
                   onChange={() => clearError("lastName")}
-                  className={`${errors.lastName ? "border-destructive" : ""} text-base lg:text-lg`}
+                  className={errors.lastName ? "border-destructive" : ""}
                   disabled={isLoading}
                   aria-invalid={Boolean(errors.lastName)}
                   aria-describedby={
@@ -276,7 +282,7 @@ export function RegisterForm() {
                 {errors.lastName && (
                   <p
                     id="last-name-error"
-                    className="text-sm md:text-base lg:text-base text-destructive"
+                    className="text-sm text-destructive"
                     role="alert"
                   >
                     {errors.lastName}
@@ -286,7 +292,7 @@ export function RegisterForm() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="login" className="md:text-lg lg:text-lg">
+              <Label htmlFor="login">
                 Логин <span className="text-destructive">*</span>
               </Label>
               <Input
@@ -296,7 +302,7 @@ export function RegisterForm() {
                 placeholder="Ваш логин"
                 autoComplete="username"
                 onChange={() => clearError("login")}
-                className={`${errors.login ? "border-destructive" : ""} text-base lg:text-lg`}
+                className={errors.login ? "border-destructive" : ""}
                 disabled={isLoading}
                 aria-invalid={Boolean(errors.login)}
                 aria-describedby={
@@ -306,7 +312,7 @@ export function RegisterForm() {
               {errors.login && (
                 <p
                   id="register-login-error"
-                  className="text-sm md:text-base lg:text-base text-destructive"
+                  className="text-sm text-destructive"
                   role="alert"
                 >
                   {errors.login}
@@ -315,7 +321,7 @@ export function RegisterForm() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="password" className="md:text-lg lg:text-lg">
+              <Label htmlFor="password">
                 Пароль <span className="text-destructive">*</span>
               </Label>
               <div className="relative">
@@ -326,7 +332,7 @@ export function RegisterForm() {
                   placeholder="Не менее 8 символов"
                   autoComplete="new-password"
                   onChange={() => clearError("password")}
-                  className={`pr-10 ${errors.password ? "border-destructive" : ""} text-base lg:text-lg`}
+                  className={`pr-10 ${errors.password ? "border-destructive" : ""}`}
                   disabled={isLoading}
                   aria-invalid={Boolean(errors.password)}
                   aria-describedby={
@@ -349,7 +355,7 @@ export function RegisterForm() {
               {errors.password && (
                 <p
                   id="register-password-error"
-                  className="text-sm md:text-base lg:text-base text-destructive"
+                  className="text-sm text-destructive"
                   role="alert"
                 >
                   {errors.password}
@@ -358,10 +364,7 @@ export function RegisterForm() {
             </div>
 
             <div className="space-y-2">
-              <Label
-                htmlFor="confirmPassword"
-                className="md:text-lg lg:text-lg"
-              >
+              <Label htmlFor="confirmPassword">
                 Повторите пароль <span className="text-destructive">*</span>
               </Label>
               <div className="relative">
@@ -372,7 +375,7 @@ export function RegisterForm() {
                   placeholder="Введите пароль ещё раз"
                   autoComplete="new-password"
                   onChange={() => clearError("confirmPassword")}
-                  className={`pr-10 ${errors.confirmPassword ? "border-destructive" : ""} text-base lg:text-lg`}
+                  className={`pr-10 ${errors.confirmPassword ? "border-destructive" : ""}`}
                   disabled={isLoading}
                   aria-invalid={Boolean(errors.confirmPassword)}
                   aria-describedby={
@@ -403,7 +406,7 @@ export function RegisterForm() {
               {errors.confirmPassword && (
                 <p
                   id="confirm-password-error"
-                  className="text-sm md:text-base lg:text-base text-destructive"
+                  className="text-sm text-destructive"
                   role="alert"
                 >
                   {errors.confirmPassword}
@@ -413,7 +416,7 @@ export function RegisterForm() {
 
             <Button
               type="submit"
-              className="w-full text-base lg:text-lg"
+              className="w-full"
               size="lg"
               disabled={isLoading}
             >
@@ -421,11 +424,11 @@ export function RegisterForm() {
             </Button>
           </form>
 
-          <div className="text-center mt-6 text-sm md:text-base lg:text-lg">
+          <div className="text-center mt-6 text-sm">
             <span className="text-muted-foreground">Уже есть аккаунт? </span>
             <Link
               href="/login"
-              className="text-primary hover:underline font-medium"
+              className="text-primary-text hover:underline font-medium"
             >
               Войти
             </Link>

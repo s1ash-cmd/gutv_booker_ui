@@ -29,6 +29,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
+import { useHoverPrefetch } from "@/hooks/use-hover-prefetch";
 import { backLabelFor, goBack, readFrom } from "@/lib/backLink";
 import { bookingApi, type UserBookingPage } from "@/lib/bookingApi";
 import {
@@ -36,6 +37,13 @@ import {
   bookingStatusNames,
   formatBookingPeriod,
 } from "@/lib/bookingPresentation";
+import {
+  BOOKING_LIST_TTL_MS,
+  prefetchBookingDetail,
+  USER_DETAIL_TTL_MS,
+  userDetailCacheKey,
+} from "@/lib/prefetch";
+import { invalidateUserCaches, queryCache } from "@/lib/queryCache";
 import { getRoleLabel, hasRoninAccess } from "@/lib/roles";
 import { userApi } from "@/lib/userApi";
 import { getErrorMessage } from "@/lib/userFacingMessages";
@@ -54,12 +62,17 @@ function UserDetail({ id }: { id: string }) {
   const router = useRouter();
   const from = readFrom(useSearchParams().get("from"));
   const userId = /^\d+$/.test(id) ? Number(id) : 0;
-  const [user, setUser] = useState<UserResponseDto | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialUser =
+    Number.isSafeInteger(userId) && userId > 0
+      ? queryCache.peek<UserResponseDto>(userDetailCacheKey(userId))
+      : null;
+  const [user, setUser] = useState<UserResponseDto | null>(
+    () => initialUser?.data ?? null,
+  );
+  const [loading, setLoading] = useState(() => !initialUser);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: retry repeats the same request after an error.
   useEffect(() => {
     let active = true;
     if (!Number.isSafeInteger(userId) || userId <= 0) {
@@ -67,15 +80,33 @@ function UserDetail({ id }: { id: string }) {
       setLoading(false);
       return;
     }
-    setLoading(true);
-    setError(null);
-    void userApi
-      .get_by_id(userId)
+    const cacheKey = userDetailCacheKey(userId);
+    const force = retry > 0;
+    const cached = !force ? queryCache.peek<UserResponseDto>(cacheKey) : null;
+    if (cached) {
+      setUser(cached.data);
+      setLoading(false);
+      setError(null);
+      if (cached.fresh) {
+        return () => {
+          active = false;
+        };
+      }
+    } else {
+      setLoading(true);
+      setError(null);
+    }
+
+    void queryCache
+      .getOrFetch(cacheKey, () => userApi.get_by_id(userId), {
+        ttlMs: USER_DETAIL_TTL_MS,
+        force,
+      })
       .then((data) => {
         if (active) setUser(data);
       })
       .catch((err) => {
-        if (active)
+        if (active && !cached)
           setError(getErrorMessage(err, "Не удалось загрузить пользователя"));
       })
       .finally(() => {
@@ -87,7 +118,7 @@ function UserDetail({ id }: { id: string }) {
   }, [userId, retry]);
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8">
+    <div className="mx-auto w-full max-w-2xl px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:pb-8">
       {loading ? (
         <div className="py-12 text-center text-sm text-muted-foreground">
           Загрузка профиля…
@@ -160,7 +191,13 @@ function UserManagement({
     setError(null);
     try {
       await action();
-      onChange(await userApi.get_by_id(user.id));
+      invalidateUserCaches();
+      const fresh = await queryCache.getOrFetch(
+        userDetailCacheKey(user.id),
+        () => userApi.get_by_id(user.id),
+        { ttlMs: USER_DETAIL_TTL_MS, force: true },
+      );
+      onChange(fresh);
       return true;
     } catch (err) {
       onError(getErrorMessage(err, fallback));
@@ -337,9 +374,14 @@ function BookingRow({
 }: {
   booking: UserBookingPage["items"][number];
 }) {
+  const prefetchHandlers = useHoverPrefetch(() =>
+    prefetchBookingDetail(booking.id),
+  );
   return (
     <ProfileLinkRow
       href={`/dashboard/bookings/${booking.id}`}
+      prefetch={false}
+      {...prefetchHandlers}
       icon={
         <span
           className={cn(
@@ -361,23 +403,44 @@ function BookingRow({
 
 function UserBookings({ userId }: { userId: number }) {
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<UserBookingPage | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<UserBookingPage | null>(
+    () =>
+      queryCache.peek<UserBookingPage>(`booking:user:${userId}:1`)?.data ??
+      null,
+  );
+  const [loading, setLoading] = useState(() => !data);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: retry repeats the same request after an error.
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError(null);
-    void bookingApi
-      .get_user_page(userId, page)
+    const cacheKey = `booking:user:${userId}:${page}`;
+    const force = retry > 0;
+    const cached = !force ? queryCache.peek<UserBookingPage>(cacheKey) : null;
+    if (cached) {
+      setData(cached.data);
+      setLoading(false);
+      setError(null);
+      if (cached.fresh) {
+        return () => {
+          active = false;
+        };
+      }
+    } else {
+      setLoading(true);
+      setError(null);
+    }
+
+    void queryCache
+      .getOrFetch(cacheKey, () => bookingApi.get_user_page(userId, page), {
+        ttlMs: BOOKING_LIST_TTL_MS,
+        force,
+      })
       .then((result) => {
         if (active) setData(result);
       })
       .catch((err) => {
-        if (active)
+        if (active && !cached)
           setError(getErrorMessage(err, "Не удалось загрузить бронирования"));
       })
       .finally(() => {

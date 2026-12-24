@@ -1,8 +1,63 @@
 export const STUDIO_TIME_ZONE = "Europe/Moscow";
-const STUDIO_UTC_OFFSET = "+03:00";
+const STUDIO_UTC_OFFSET_MS = 3 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const studioDatetimePartsFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: STUDIO_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+const studioTimeFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: STUDIO_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const studioDayTimeFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: STUDIO_TIME_ZONE,
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const studioDateTimeFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: STUDIO_TIME_ZONE,
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const studioMediumDateTimeFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: STUDIO_TIME_ZONE,
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+const studioDateTimeNumericFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: STUDIO_TIME_ZONE,
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
+const studioDateKeyFormatter = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: STUDIO_TIME_ZONE,
+});
+
+const studioYearFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: STUDIO_TIME_ZONE,
+  year: "numeric",
+});
 
 function pad2(value: number): string {
-  return String(value).padStart(2, "0");
+  return value < 10 ? `0${value}` : String(value);
 }
 
 function localCalendarDatePart(day: Date): string {
@@ -13,18 +68,20 @@ export function utcIsoToStudioDatetimeLocal(value: string | null): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: STUDIO_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const get = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+  const parts = studioDatetimePartsFormatter.formatToParts(date);
+  let year = "";
+  let month = "";
+  let day = "";
+  let hour = "";
+  let minute = "";
+  for (const part of parts) {
+    if (part.type === "year") year = part.value;
+    else if (part.type === "month") month = part.value;
+    else if (part.type === "day") day = part.value;
+    else if (part.type === "hour") hour = part.value;
+    else if (part.type === "minute") minute = part.value;
+  }
+  return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
 export function studioDatetimeLocalToUtcIso(value: string): string | null {
@@ -38,19 +95,35 @@ export function studioDatetimeLocalToUtcIso(value: string): string | null {
     trimmed,
   );
   if (!match) return null;
-  const [, year, month, day, hour, minute, second = "00"] = match;
-  const parsed = new Date(
-    `${year}-${month}-${day}T${hour}:${minute}:${second}${STUDIO_UTC_OFFSET}`,
-  );
-  if (!Number.isFinite(parsed.getTime())) return null;
-  // Guard against impossible calendar dates like 2026-02-31 rolling over.
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] ? Number(match[6]) : 0;
   if (
-    utcIsoToStudioDatetimeLocal(parsed.toISOString()) !==
-    `${year}-${month}-${day}T${hour}:${minute}`
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
   ) {
     return null;
   }
-  return parsed.toISOString();
+  // Guard against impossible calendar dates like 2026-02-31 rolling over.
+  const nominalUtc = new Date(0);
+  nominalUtc.setUTCFullYear(year, month - 1, day);
+  nominalUtc.setUTCHours(hour, minute, second, 0);
+  if (
+    nominalUtc.getUTCFullYear() !== year ||
+    nominalUtc.getUTCMonth() !== month - 1 ||
+    nominalUtc.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return new Date(nominalUtc.getTime() - STUDIO_UTC_OFFSET_MS).toISOString();
 }
 
 export function studioDateAndTimeToUtcIso(
@@ -71,85 +144,53 @@ export function studioDayBoundsMs(day: Date): {
   startMs: number;
   endMs: number;
 } {
-  const datePart = localCalendarDatePart(day);
-  const startMs = Date.parse(`${datePart}T00:00:00${STUDIO_UTC_OFFSET}`);
-  return { startMs, endMs: startMs + 24 * 60 * 60 * 1000 };
+  const utcMidnight = new Date(0);
+  utcMidnight.setUTCFullYear(day.getFullYear(), day.getMonth(), day.getDate());
+  utcMidnight.setUTCHours(0, 0, 0, 0);
+  const startMs = utcMidnight.getTime() - STUDIO_UTC_OFFSET_MS;
+  return { startMs, endMs: startMs + DAY_MS };
 }
 
 export function formatStudioTime(value: string | Date): string {
   const date = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleTimeString("ru-RU", {
-    timeZone: STUDIO_TIME_ZONE,
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return studioTimeFormatter.format(date);
 }
 
 export function formatStudioDayTime(value: string | Date): string {
   const date = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString("ru-RU", {
-    timeZone: STUDIO_TIME_ZONE,
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return studioDayTimeFormatter.format(date);
 }
 
 export function formatStudioDateTime(value: string | Date): string {
   const date = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return String(value);
-  return `${date.toLocaleString("ru-RU", {
-    timeZone: STUDIO_TIME_ZONE,
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  })} МСК`;
+  return `${studioDateTimeFormatter.format(date)} МСК`;
 }
 
 export function formatStudioShortDateTime(value: string | Date): string {
   const date = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return String(value);
-  return `${date.toLocaleString("ru-RU", {
-    timeZone: STUDIO_TIME_ZONE,
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  })} МСК`;
+  return `${studioDayTimeFormatter.format(date)} МСК`;
 }
 
 export function formatStudioMediumDateTime(value: string | Date): string {
   const date = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return String(value);
-  return `${date.toLocaleString("ru-RU", {
-    timeZone: STUDIO_TIME_ZONE,
-    dateStyle: "medium",
-    timeStyle: "short",
-  })} МСК`;
+  return `${studioMediumDateTimeFormatter.format(date)} МСК`;
 }
 
 export function formatStudioDateTimeNumeric(value: string | Date): string {
   const date = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return String(value);
-  return `${date.toLocaleString("ru-RU", {
-    timeZone: STUDIO_TIME_ZONE,
-    dateStyle: "short",
-    timeStyle: "short",
-  })} МСК`;
+  return `${studioDateTimeNumericFormatter.format(date)} МСК`;
 }
 
 export function formatStudioDateKey(date: Date): string {
-  return date.toLocaleDateString("sv-SE", { timeZone: STUDIO_TIME_ZONE });
+  return studioDateKeyFormatter.format(date);
 }
 
 export function formatStudioYear(date: Date): string {
-  return date.toLocaleDateString("en-CA", {
-    timeZone: STUDIO_TIME_ZONE,
-    year: "numeric",
-  });
+  return studioYearFormatter.format(date);
 }

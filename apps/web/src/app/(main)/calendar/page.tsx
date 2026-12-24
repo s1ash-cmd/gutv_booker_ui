@@ -14,7 +14,7 @@ import {
 import { ru } from "date-fns/locale";
 import { CalendarDays, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { BookingCalendarItemDto } from "@/app/models/booking/booking";
 import { CalendarBookingCard } from "@/components/calendar/CalendarBookingCard";
 import { ErrorMessage } from "@/components/ErrorMessage";
@@ -24,15 +24,48 @@ import { useAuth } from "@/contexts/AuthContext";
 import { bookingApi } from "@/lib/bookingApi";
 import { bookingForms, pluralize } from "@/lib/bookingPresentation";
 import { formatStudioDayTime, studioDayBoundsMs } from "@/lib/dateFormat";
+import { scheduleIdleTask } from "@/lib/prefetch";
+import { queryCache } from "@/lib/queryCache";
 import { cn } from "@/lib/utils";
 
-function overlapsDay(booking: BookingCalendarItemDto, day: Date) {
-  const { startMs, endMs } = studioDayBoundsMs(day);
-  return (
-    Date.parse(booking.startTime) < endMs &&
-    Date.parse(booking.endTime) > startMs
-  );
+const CALENDAR_CACHE_TTL_MS = 20_000;
+
+function computeMonthCalendarRange(year: number, monthIndex: number) {
+  const anchor = new Date(year, monthIndex, 1);
+  const monthStart = startOfMonth(anchor);
+  const monthEnd = endOfMonth(anchor);
+  const calendarStart = startOfWeek(monthStart, { weekStartsOn: 1 });
+  const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: 1 });
+  const intervalDays = eachDayOfInterval({
+    start: calendarStart,
+    end: calendarEnd,
+  });
+  const bounds = intervalDays.map((day) => {
+    const { startMs, endMs } = studioDayBoundsMs(day);
+    return {
+      day,
+      iso: day.toISOString(),
+      dayNumber: format(day, "d"),
+      inMonth: isSameMonth(day, anchor),
+      startMs,
+      endMs,
+    };
+  });
+  return {
+    days: intervalDays,
+    dayBounds: bounds,
+    calendarStartIso: new Date(bounds[0].startMs).toISOString(),
+    calendarEndIso: new Date(bounds[bounds.length - 1].endMs).toISOString(),
+  };
 }
+
+type IndexedCalendarBooking = {
+  booking: BookingCalendarItemDto;
+  startMs: number;
+  endMs: number;
+  searchText: string;
+  period: string;
+};
 
 function formatBookingPeriod(booking: BookingCalendarItemDto) {
   return `${formatStudioDayTime(booking.startTime)} — ${formatStudioDayTime(booking.endTime)} МСК`;
@@ -45,49 +78,83 @@ export default function CalendarPage() {
   const [bookings, setBookings] = useState<BookingCalendarItemDto[]>([]);
   const [selectedDay, setSelectedDay] = useState(() => new Date());
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const monthStart = startOfMonth(month);
-  const monthEnd = endOfMonth(month);
-  const calendarStart = startOfWeek(monthStart, { weekStartsOn: 1 });
-  const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: 1 });
-  const calendarStartIso = new Date(
-    studioDayBoundsMs(calendarStart).startMs,
-  ).toISOString();
-  const calendarEndIso = new Date(
-    studioDayBoundsMs(calendarEnd).endMs,
-  ).toISOString();
+  const monthYear = month.getFullYear();
+  const monthIndex = month.getMonth();
+
+  const { days, dayBounds, calendarStartIso, calendarEndIso } = useMemo(
+    () => computeMonthCalendarRange(monthYear, monthIndex),
+    [monthYear, monthIndex],
+  );
+
+  function prefetchMonth(offset: number) {
+    if (!isAuth) return;
+    const target = addMonths(new Date(monthYear, monthIndex, 1), offset);
+    const { calendarStartIso: start, calendarEndIso: end } =
+      computeMonthCalendarRange(target.getFullYear(), target.getMonth());
+    const key = `calendar:${start}:${end}`;
+    if (queryCache.peek(key)?.fresh) return;
+    void queryCache
+      .getOrFetch(key, () => bookingApi.get_calendar(start, end), {
+        ttlMs: CALENDAR_CACHE_TTL_MS,
+      })
+      .catch(() => undefined);
+  }
 
   useEffect(() => {
-    void reloadKey;
-    if (isLoading) {
-      return;
+    if (!isLoading && !isAuth) {
+      router.push("/login?next=%2Fcalendar");
     }
+  }, [isAuth, isLoading, router]);
 
+  useEffect(() => {
     if (!isAuth) {
-      router.push("/login");
       return;
     }
 
     let cancelled = false;
+    const cacheKey = `calendar:${calendarStartIso}:${calendarEndIso}`;
+    const force = reloadKey > 0;
+    const cached = !force
+      ? queryCache.peek<BookingCalendarItemDto[]>(cacheKey)
+      : null;
+
+    if (cached) {
+      setBookings(cached.data);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    setError(null);
+
+    if (cached?.fresh) {
+      return () => {
+        cancelled = true;
+      };
+    }
 
     async function loadBookings() {
       try {
-        setLoading(true);
-        setError(null);
-        const data = await bookingApi.get_calendar(
-          calendarStartIso,
-          calendarEndIso,
+        const data = await queryCache.getOrFetch(
+          cacheKey,
+          () => bookingApi.get_calendar(calendarStartIso, calendarEndIso),
+          { ttlMs: CALENDAR_CACHE_TTL_MS, force },
         );
         if (!cancelled) setBookings(data);
       } catch (err: unknown) {
         if (cancelled) return;
-        setError(
-          err instanceof Error ? err.message : "Не удалось загрузить календарь",
-        );
-        setBookings([]);
+        if (!cached) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Не удалось загрузить календарь",
+          );
+          setBookings([]);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -97,39 +164,75 @@ export default function CalendarPage() {
     return () => {
       cancelled = true;
     };
-  }, [isAuth, isLoading, router, calendarStartIso, calendarEndIso, reloadKey]);
+  }, [isAuth, calendarStartIso, calendarEndIso, reloadKey]);
 
-  const filteredBookings = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) {
-      return bookings;
-    }
+  // Idle-prefetch next month once current month is ready so clicking ">" is instant.
+  useEffect(() => {
+    if (!isAuth || loading || error) return;
+    return scheduleIdleTask(() => {
+      const target = addMonths(new Date(monthYear, monthIndex, 1), 1);
+      const { calendarStartIso: start, calendarEndIso: end } =
+        computeMonthCalendarRange(target.getFullYear(), target.getMonth());
+      const key = `calendar:${start}:${end}`;
+      if (queryCache.peek(key)?.fresh) return;
+      void queryCache
+        .getOrFetch(key, () => bookingApi.get_calendar(start, end), {
+          ttlMs: CALENDAR_CACHE_TTL_MS,
+        })
+        .catch(() => undefined);
+    });
+  }, [isAuth, loading, error, monthYear, monthIndex]);
 
-    return bookings.filter((booking) => {
+  const indexedBookings = useMemo<IndexedCalendarBooking[]>(() => {
+    return bookings.map((booking) => {
       const equipment = booking.equipment
         .map((item) => `${item.modelName} ${item.inventoryNumber}`)
         .join(" ");
-
-      return [
-        booking.userName,
-        booking.telegramUsername,
-        booking.reason,
-        equipment,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(normalized);
+      return {
+        booking,
+        startMs: Date.parse(booking.startTime),
+        endMs: Date.parse(booking.endTime),
+        searchText: [
+          booking.userName,
+          booking.telegramUsername,
+          booking.reason,
+          equipment,
+        ]
+          .join(" ")
+          .toLowerCase(),
+        period: formatBookingPeriod(booking),
+      };
     });
-  }, [bookings, query]);
+  }, [bookings]);
 
-  const days = useMemo(
-    () => eachDayOfInterval({ start: calendarStart, end: calendarEnd }),
-    [calendarStart, calendarEnd],
-  );
+  const filteredBookings = useMemo(() => {
+    const normalized = deferredQuery.trim().toLowerCase();
+    if (!normalized) return indexedBookings;
+    return indexedBookings.filter((entry) =>
+      entry.searchText.includes(normalized),
+    );
+  }, [indexedBookings, deferredQuery]);
 
-  const selectedBookings = filteredBookings.filter((booking) =>
-    overlapsDay(booking, selectedDay),
-  );
+  const bookingsByDay = useMemo(() => {
+    return dayBounds.map(({ startMs, endMs }) => {
+      const matches: IndexedCalendarBooking[] = [];
+      for (const entry of filteredBookings) {
+        if (entry.startMs < endMs && entry.endMs > startMs) {
+          matches.push(entry);
+        }
+      }
+      return matches;
+    });
+  }, [dayBounds, filteredBookings]);
+
+  const selectedBookings = useMemo(() => {
+    const idx = days.findIndex((day) => isSameDay(day, selectedDay));
+    if (idx !== -1) return bookingsByDay[idx];
+    const { startMs, endMs } = studioDayBoundsMs(selectedDay);
+    return filteredBookings.filter(
+      (entry) => entry.startMs < endMs && entry.endMs > startMs,
+    );
+  }, [days, selectedDay, bookingsByDay, filteredBookings]);
 
   function changeMonth(offset: number) {
     const nextMonth = addMonths(month, offset);
@@ -137,9 +240,9 @@ export default function CalendarPage() {
     setSelectedDay(nextMonth);
   }
 
-  if (isLoading || (!isAuth && !isLoading)) {
+  if (!isAuth) {
     return (
-      <main className="bg-background px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pt-5 md:pb-6">
+      <main className="bg-background px-4 pt-4 pb-6 md:pt-5">
         <div className="mx-auto max-w-6xl py-12 text-center text-muted-foreground">
           Загрузка...
         </div>
@@ -148,7 +251,7 @@ export default function CalendarPage() {
   }
 
   return (
-    <main className="bg-background px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pt-5 md:pb-6">
+    <main className="bg-background px-4 pt-4 pb-6 md:pt-5">
       <div className="mx-auto max-w-6xl space-y-4 md:space-y-5">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
@@ -164,6 +267,8 @@ export default function CalendarPage() {
             <Button
               variant="outline"
               size="icon"
+              onPointerEnter={() => prefetchMonth(-1)}
+              onFocus={() => prefetchMonth(-1)}
               onClick={() => changeMonth(-1)}
               aria-label="Предыдущий месяц"
             >
@@ -175,6 +280,8 @@ export default function CalendarPage() {
             <Button
               variant="outline"
               size="icon"
+              onPointerEnter={() => prefetchMonth(1)}
+              onFocus={() => prefetchMonth(1)}
               onClick={() => changeMonth(1)}
               aria-label="Следующий месяц"
             >
@@ -211,28 +318,25 @@ export default function CalendarPage() {
             </div>
 
             <div className="grid grid-cols-7">
-              {days.map((day) => {
-                const dayBookings = filteredBookings.filter((booking) =>
-                  overlapsDay(booking, day),
-                );
-                const isSelected = isSameDay(day, selectedDay);
+              {dayBounds.map((cell, index) => {
+                const dayBookings = bookingsByDay[index];
+                const isSelected = isSameDay(cell.day, selectedDay);
 
                 return (
                   <button
-                    key={day.toISOString()}
+                    key={cell.iso}
                     type="button"
-                    onClick={() => setSelectedDay(day)}
+                    onClick={() => setSelectedDay(cell.day)}
                     className={cn(
                       "min-h-16 border-b border-r border-border p-1 text-left transition-colors hover:bg-secondary/50 sm:min-h-28 sm:p-2",
-                      !isSameMonth(day, month) &&
-                        "bg-muted/20 text-muted-foreground",
+                      !cell.inMonth && "bg-muted/20 text-muted-foreground",
                       isSelected &&
                         "bg-primary/10 ring-1 ring-inset ring-primary",
                     )}
                   >
                     <div className="mb-1 flex items-center justify-between gap-0.5 sm:mb-2">
                       <span className="text-xs font-semibold sm:text-sm">
-                        {format(day, "d")}
+                        {cell.dayNumber}
                       </span>
                       {dayBookings.length > 0 && (
                         <span className="min-w-5 rounded-full bg-primary/15 px-1 py-0.5 text-center text-[10px] font-semibold text-primary sm:px-2 sm:text-[11px]">
@@ -242,7 +346,7 @@ export default function CalendarPage() {
                     </div>
 
                     <div className="hidden space-y-1 sm:block">
-                      {dayBookings.slice(0, 3).map((booking) => (
+                      {dayBookings.slice(0, 3).map(({ booking }) => (
                         <div
                           key={booking.id}
                           className="truncate rounded-md bg-secondary px-2 py-1 text-[11px] font-medium"
@@ -287,11 +391,11 @@ export default function CalendarPage() {
               </div>
             ) : (
               <div className="space-y-3">
-                {selectedBookings.map((booking) => (
+                {selectedBookings.map(({ booking, period }) => (
                   <CalendarBookingCard
                     key={booking.id}
                     booking={booking}
-                    period={formatBookingPeriod(booking)}
+                    period={period}
                   />
                 ))}
               </div>

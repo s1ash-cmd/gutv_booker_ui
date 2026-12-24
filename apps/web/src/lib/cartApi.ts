@@ -36,7 +36,9 @@ type GraphqlCartItem = {
   eqModelId: number;
   quantity: number;
   selectedItemIds: number[];
-  eqModel: GraphqlEquipmentModel;
+  eqModel: Omit<GraphqlEquipmentModel, "description"> & {
+    description?: string;
+  };
 };
 
 function mapCart(cart: GraphqlCart): CartResponseDto {
@@ -55,7 +57,10 @@ function mapCart(cart: GraphqlCart): CartResponseDto {
       eqModelId: item.eqModelId,
       quantity: item.quantity,
       selectedItemIds: item.selectedItemIds,
-      model: mapEquipmentModel(item.eqModel),
+      model: mapEquipmentModel({
+        ...item.eqModel,
+        description: item.eqModel.description ?? "",
+      }),
     })),
   };
 }
@@ -78,10 +83,8 @@ const cartFields = `
     eqModel {
       id
       name
-      description
       category
       access
-      attributesJson
     }
   }
 `;

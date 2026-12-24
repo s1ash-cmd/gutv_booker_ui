@@ -1,8 +1,11 @@
 "use client";
 
 import {
+  AlertTriangle,
   Calendar,
+  CalendarDays,
   ChevronLeft,
+  Clock,
   Package,
   PackageSearch,
   ShoppingCart,
@@ -13,6 +16,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CartEquipmentOption } from "@/app/models/cart/cart";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import { BookingPeriodPicker } from "@/components/equipment/BookingPeriodPicker";
 import { categoryIcons } from "@/components/equipment/categoryIcons";
 import { InventorySelection } from "@/components/equipment/InventorySelection";
 import { Button } from "@/components/ui/button";
@@ -30,11 +34,22 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCartCore, useCartDraft } from "@/contexts/CartContext";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import {
+  formatBookingDuration,
+  formatStudioDayWithWeekday,
+  getShortNoticeWarning,
+  parseBookingInterval,
+} from "@/lib/bookingPeriod";
 import { pluralize } from "@/lib/bookingPresentation";
 import { cartApi } from "@/lib/cartApi";
-import { studioDatetimeLocalToUtcIso } from "@/lib/dateFormat";
+import {
+  formatStudioTime,
+  studioDatetimeLocalToUtcIso,
+} from "@/lib/dateFormat";
+import { invalidateBookingCaches } from "@/lib/queryCache";
 import { canBookEquipment } from "@/lib/roles";
 import { getErrorMessage } from "@/lib/userFacingMessages";
+import { cn } from "@/lib/utils";
 
 const modelPluralRules = new Intl.PluralRules("ru");
 const modelForms: Record<string, string> = {
@@ -150,13 +165,7 @@ export default function CartPage() {
   } | null>(null);
 
   useEffect(() => {
-    if (
-      isAuthLoading ||
-      !isAuth ||
-      !canUseBooking ||
-      isCartLoading ||
-      !modelIdsKey
-    ) {
+    if (!isAuth || !canUseBooking || isCartLoading || !modelIdsKey) {
       return;
     }
     let active = true;
@@ -185,7 +194,6 @@ export default function CartPage() {
       active = false;
     };
   }, [
-    isAuthLoading,
     isAuth,
     canUseBooking,
     isCartLoading,
@@ -195,6 +203,35 @@ export default function CartPage() {
     optionsRequestKey,
   ]);
   const batchLoaded = batchOptions?.key === optionsRequestKey;
+  const parsedInterval = useMemo(
+    () => parseBookingInterval({ startTime, endTime }),
+    [startTime, endTime],
+  );
+  const periodDuration = parsedInterval
+    ? formatBookingDuration(parsedInterval.startMs, parsedInterval.endMs)
+    : null;
+  const shortNoticeWarning = parsedInterval
+    ? getShortNoticeWarning(parsedInterval.startMs)
+    : null;
+  const conflictedModels = useMemo(() => {
+    if (!batchLoaded || !batchOptions || batchOptions.error) return [];
+    const affected: string[] = [];
+    for (const item of cartItems) {
+      const options = batchOptions.byModel[item.model.id] ?? [];
+      const optionById = new Map(options.map((opt) => [opt.id, opt]));
+      const hasConflict = item.selectedItemIds.some((id) => {
+        const opt = optionById.get(id);
+        return (
+          !opt ||
+          Boolean(opt.archived) ||
+          !opt.operable ||
+          opt.available === false
+        );
+      });
+      if (hasConflict) affected.push(item.model.name);
+    }
+    return affected;
+  }, [batchLoaded, batchOptions, cartItems]);
 
   function convertToISO(datetimeLocal: string): string {
     return studioDatetimeLocalToUtcIso(datetimeLocal) ?? "";
@@ -306,6 +343,7 @@ export default function CartPage() {
       };
 
       const result = await submitBookingFromCart(bookingData, editingBookingId);
+      invalidateBookingCaches();
       router.push(`/dashboard/bookings/${result.id}`);
     } catch (err: unknown) {
       console.error("Ошибка создания бронирования:", err);
@@ -470,7 +508,7 @@ export default function CartPage() {
 
   if (isAuthLoading) {
     return (
-      <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+      <main className="bg-background px-4 py-6">
         <div className="max-w-4xl mx-auto text-center py-12 text-muted-foreground">
           Загрузка...
         </div>
@@ -480,7 +518,7 @@ export default function CartPage() {
 
   if (!isAuth) {
     return (
-      <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+      <main className="bg-background px-4 py-6">
         <div className="max-w-4xl mx-auto">
           <div className="text-center py-12 bg-card/30 border border-border/50 rounded-xl">
             <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4">
@@ -493,7 +531,9 @@ export default function CartPage() {
               Для бронирования оборудования войдите в аккаунт.
             </p>
             <div className="flex flex-col sm:flex-row justify-center gap-3">
-              <Button onClick={() => router.push("/login")}>Войти</Button>
+              <Button asChild>
+                <Link href="/login?next=%2Fcart">Войти</Link>
+              </Button>
             </div>
           </div>
         </div>
@@ -503,7 +543,7 @@ export default function CartPage() {
 
   if (!canUseBooking) {
     return (
-      <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+      <main className="bg-background px-4 py-6">
         <div className="max-w-4xl mx-auto">
           <div className="text-center py-12 bg-card/30 border border-border/50 rounded-xl">
             <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4">
@@ -526,7 +566,7 @@ export default function CartPage() {
 
   if (isCartLoading) {
     return (
-      <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+      <main className="bg-background px-4 py-6">
         <div className="max-w-4xl mx-auto text-center py-12">
           <div className="inline-flex items-center gap-2 text-muted-foreground">
             <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
@@ -539,7 +579,7 @@ export default function CartPage() {
 
   if (cartError && cartItems.length === 0) {
     return (
-      <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+      <main className="bg-background px-4 py-6">
         <div className="max-w-4xl mx-auto space-y-4">
           <Button variant="ghost" onClick={() => router.push("/")}>
             <ChevronLeft className="w-4 h-4 mr-2" />
@@ -556,7 +596,7 @@ export default function CartPage() {
 
   if (cartItems.length === 0) {
     return (
-      <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+      <main className="bg-background px-4 py-6">
         <div className="max-w-4xl mx-auto">
           <Button
             variant="ghost"
@@ -610,7 +650,7 @@ export default function CartPage() {
   }
 
   return (
-    <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+    <main className="bg-background px-4 py-6">
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
@@ -694,9 +734,13 @@ export default function CartPage() {
                     <Icon className="size-[18px]" aria-hidden="true" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="break-words text-sm font-medium">
+                    <Link
+                      href={`/equipment/${item.model.id}?from=%2Fcart`}
+                      prefetch={false}
+                      className="break-words text-sm font-medium hover:text-primary-text hover:underline"
+                    >
                       {item.model.name}
-                    </p>
+                    </Link>
                     <div className="mt-2">
                       <InventorySelection
                         trigger="chip"
@@ -783,7 +827,7 @@ export default function CartPage() {
                 </Button>
                 <Link
                   href={`/dashboard/bookings/${editingBookingId}`}
-                  className="text-xs font-medium text-primary underline underline-offset-2"
+                  className="text-xs font-medium text-primary-text underline underline-offset-2"
                 >
                   Открыть бронирование #{editingBookingId}
                 </Link>
@@ -878,7 +922,7 @@ export default function CartPage() {
                       </Button>
                       <Link
                         href={`/dashboard/bookings/${editingBookingId}`}
-                        className="font-medium text-primary underline underline-offset-2"
+                        className="font-medium text-primary-text underline underline-offset-2"
                       >
                         Открыть актуальное бронирование #{editingBookingId}
                       </Link>
@@ -928,48 +972,124 @@ export default function CartPage() {
             )}
           </div>
 
-          <div className="grid md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="startTime">
-                Дата и время начала (МСК){" "}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label>
+                Период бронирования (МСК){" "}
                 <span className="text-destructive">*</span>
               </Label>
-              <Input
-                id="startTime"
-                type="datetime-local"
-                value={startTime}
-                onChange={(e) => {
-                  updateCartDraft({ startTime: e.target.value });
-                  clearError("startTime");
-                }}
-                className={errors.startTime ? "border-destructive" : ""}
-                disabled={loading || Boolean(draftConflict)}
-              />
-              {errors.startTime && (
-                <p className="text-sm text-destructive">{errors.startTime}</p>
+              {periodDuration && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                  <Clock className="size-3" aria-hidden="true" />
+                  {periodDuration}
+                </span>
               )}
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="endTime">
-                Дата и время окончания (МСК){" "}
-                <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="endTime"
-                type="datetime-local"
-                value={endTime}
-                onChange={(e) => {
-                  updateCartDraft({ endTime: e.target.value });
-                  clearError("endTime");
-                }}
-                className={errors.endTime ? "border-destructive" : ""}
-                disabled={loading || Boolean(draftConflict)}
-              />
-              {errors.endTime && (
-                <p className="text-sm text-destructive">{errors.endTime}</p>
-              )}
-            </div>
+            <BookingPeriodPicker
+              period={{ startTime, endTime }}
+              disabled={loading || Boolean(draftConflict)}
+              title="Период бронирования"
+              description="Выберите один день или период и время выдачи и возврата по МСК."
+              submitLabel="Применить период"
+              onChange={(next) => {
+                updateCartDraft({
+                  startTime: next.startTime,
+                  endTime: next.endTime,
+                });
+                clearError("startTime");
+                clearError("endTime");
+              }}
+              trigger={
+                <button
+                  type="button"
+                  disabled={loading || Boolean(draftConflict)}
+                  className={cn(
+                    "w-full rounded-xl border bg-background/60 p-3.5 text-left transition-colors hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+                    errors.startTime || errors.endTime
+                      ? "border-destructive"
+                      : parsedInterval
+                        ? "border-primary/35"
+                        : "border-input",
+                  )}
+                >
+                  {parsedInterval ? (
+                    <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
+                      <div className="min-w-0">
+                        <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                          Выдача
+                        </span>
+                        <span className="mt-0.5 block text-sm font-semibold capitalize">
+                          {formatStudioDayWithWeekday(parsedInterval.start)},{" "}
+                          {formatStudioTime(parsedInterval.start)}
+                        </span>
+                      </div>
+                      <div className="min-w-0 border-t border-border/60 pt-2.5 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
+                        <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                          Возврат
+                        </span>
+                        <span className="mt-0.5 block text-sm font-semibold capitalize">
+                          {formatStudioDayWithWeekday(parsedInterval.end)},{" "}
+                          {formatStudioTime(parsedInterval.end)}
+                        </span>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary-text">
+                        <CalendarDays className="size-4" aria-hidden="true" />
+                        Изменить
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
+                        <CalendarDays
+                          className="size-4 shrink-0 text-primary-text"
+                          aria-hidden="true"
+                        />
+                        <span>Выберите даты и время выдачи и возврата</span>
+                      </div>
+                      <span className="text-xs font-medium text-primary-text">
+                        Выбрать
+                      </span>
+                    </div>
+                  )}
+                </button>
+              }
+            />
+
+            {(errors.startTime || errors.endTime) && (
+              <p className="text-sm text-destructive" role="alert">
+                {errors.startTime ?? errors.endTime}
+              </p>
+            )}
+
+            {shortNoticeWarning && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+                <AlertTriangle
+                  className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                  aria-hidden="true"
+                />
+                <span>{shortNoticeWarning}</span>
+              </div>
+            )}
+
+            {conflictedModels.length > 0 && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive"
+              >
+                <AlertTriangle
+                  className="mt-0.5 size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>
+                  Некоторые выбранные экземпляры недоступны на этот период:{" "}
+                  <strong className="font-semibold">
+                    {conflictedModels.join(", ")}
+                  </strong>
+                  . Замените номера выше или выберите другие даты.
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">

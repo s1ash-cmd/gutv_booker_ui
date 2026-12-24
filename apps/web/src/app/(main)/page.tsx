@@ -1,17 +1,24 @@
 "use client";
 
 import { Filter, Search, ShoppingCart, Trash2, X } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
 import {
-  type EqModelResponseDto,
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
   EquipmentAccess,
   type EquipmentCategory,
 } from "@/app/models/equipment/equipment";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { CatalogDates } from "@/components/equipment/CatalogDates";
-import { InventoryPickerDialog } from "@/components/equipment/InventoryPickerDialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -26,15 +33,25 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
 import { useCatalogAvailability } from "@/hooks/use-catalog-availability";
 import { useEquipmentBooking } from "@/hooks/use-equipment-booking";
+import { useHoverPrefetch } from "@/hooks/use-hover-prefetch";
 import { type CatalogModel, equipmentApi } from "@/lib/equipmentApi";
 import {
   equipmentAccessNames as accessNames,
   equipmentCategoryNames as categoryNames,
 } from "@/lib/equipmentPresentation";
 import { canBookEquipment } from "@/lib/roles";
-
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
+
+const InventoryPickerDialog = dynamic(
+  () =>
+    import("@/components/equipment/InventoryPickerDialog").then(
+      (mod) => mod.InventoryPickerDialog,
+    ),
+  { ssr: false },
+);
+
+const ruNameCollator = new Intl.Collator("ru", { sensitivity: "base" });
 
 function stripMarkdownPreview(text: string): string {
   return text
@@ -46,18 +63,132 @@ function stripMarkdownPreview(text: string): string {
     .trim();
 }
 
-function sortModelsByName(
-  models: EqModelResponseDto[],
-  sortOrder: "nameAsc" | "nameDesc",
-) {
-  return [...models].sort((left, right) => {
-    const result = left.name.localeCompare(right.name, "ru", {
-      sensitivity: "base",
-    });
+type IndexedCatalogEntry = {
+  model: CatalogModel;
+  nameLower: string;
+  plainDescription: string;
+  topAttributes: ReadonlyArray<readonly [string, string]>;
+};
 
-    return sortOrder === "nameAsc" ? result : -result;
-  });
-}
+const CatalogModelCard = memo(function CatalogModelCard({
+  entry,
+  free,
+  quantity,
+  label,
+  isRemoval,
+  disabled,
+  unavailable,
+  onSelect,
+}: {
+  entry: IndexedCatalogEntry;
+  free: number | undefined;
+  quantity: number;
+  label: string;
+  isRemoval: boolean;
+  disabled: boolean;
+  unavailable: boolean;
+  onSelect: (model: CatalogModel) => void;
+}) {
+  const { model, plainDescription, topAttributes } = entry;
+  const prefetchHandlers = useHoverPrefetch(() =>
+    equipmentApi.prefetch_details(model.id),
+  );
+
+  return (
+    <div className="relative bg-card/85 border border-border/50 rounded-2xl p-3 sm:p-5 overflow-hidden hover:bg-card transition-colors group flex flex-col [content-visibility:auto] [contain-intrinsic-size:auto_320px]">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-8 -right-8 size-36 rounded-full bg-[radial-gradient(circle,color-mix(in_oklab,var(--primary)_18%,transparent),transparent_70%)] opacity-80 transition-opacity duration-300 group-hover:opacity-100"
+      />
+
+      <Link
+        href={`/equipment/${model.id}`}
+        prefetch={false}
+        {...prefetchHandlers}
+        className="relative flex flex-col flex-1 cursor-pointer"
+      >
+        <div className="mb-3 sm:mb-4">
+          <div className="text-[10px] sm:text-xs text-muted-foreground mb-1 uppercase tracking-wider">
+            {categoryNames[model.category]}
+          </div>
+          <h2 className="text-base sm:text-xl lg:text-2xl font-bold text-foreground">
+            {model.name}
+          </h2>
+        </div>
+
+        {plainDescription && (
+          <p className="mb-3 line-clamp-3 whitespace-pre-line break-words text-xs leading-relaxed text-muted-foreground sm:mb-4 sm:text-sm">
+            {plainDescription}
+          </p>
+        )}
+
+        {topAttributes.length > 0 && (
+          <div className="space-y-2 mb-4">
+            {topAttributes.map(([key, value]) => (
+              <div
+                key={key}
+                className="flex items-center justify-between gap-2 bg-secondary/45 rounded-lg px-2 sm:px-3 py-2"
+              >
+                <span className="min-w-0 truncate text-[10px] sm:text-xs text-muted-foreground font-medium">
+                  {key}
+                </span>
+                <span className="min-w-0 truncate text-[10px] sm:text-xs text-foreground font-semibold">
+                  {value}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-center gap-2 text-xs mt-auto pt-3 border-t border-border/30">
+          <div
+            className={`w-2 h-2 rounded-full ${
+              model.access === EquipmentAccess.User
+                ? "bg-green-500"
+                : model.access === EquipmentAccess.Osnova
+                  ? "bg-yellow-500"
+                  : "bg-red-500"
+            }`}
+          />
+          <span className="text-muted-foreground">
+            <span className="text-foreground font-medium">
+              {accessNames[model.access]}
+            </span>
+          </span>
+        </div>
+      </Link>
+
+      <div className="relative mt-3">
+        {free !== undefined && (
+          <p
+            className={cn(
+              "mb-2 text-xs sm:text-sm font-medium",
+              free ? "text-[var(--success)]" : "text-muted-foreground",
+            )}
+          >
+            {free ? `Свободно ${free} шт.` : "Нет свободных экземпляров"}
+          </p>
+        )}
+        <Button
+          onClick={() => onSelect(model)}
+          disabled={disabled}
+          variant={quantity > 0 ? "outline" : "default"}
+          className={cn(
+            "w-full h-10",
+            isRemoval &&
+              "text-destructive hover:bg-destructive/10 hover:text-destructive",
+          )}
+          size="sm"
+        >
+          {isRemoval && (
+            <Trash2 className="size-4 shrink-0" aria-hidden="true" />
+          )}
+          {unavailable ? "Занято" : label}
+        </Button>
+      </div>
+    </div>
+  );
+});
 
 export default function HomePage() {
   const router = useRouter();
@@ -66,6 +197,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [sortOrder, setSortOrder] = useState<"nameAsc" | "nameDesc">("nameAsc");
   const [onlyAvailableOverride, setOnlyAvailableOverride] = useState<
@@ -94,14 +226,29 @@ export default function HomePage() {
   const onlyAvailable =
     isAuth && canUseBooking ? (onlyAvailableOverride ?? true) : false;
 
+  // Fetch as soon as identity is known (from JWT or anonymous finish) so catalog loads in parallel with get_me.
+  const canFetchCatalog = !isAuthLoading || isAuth;
+
   // The endpoint returns the full catalog for this access scope. Search and category are local.
   // biome-ignore lint/correctness/useExhaustiveDependencies: refetch on retry or a change of account or role.
   useEffect(() => {
-    if (isAuthLoading) return;
+    if (!canFetchCatalog) return;
     let active = true;
-    setLoading(true);
+    const force = reload > 0;
+    const cached = !force ? equipmentApi.peek_catalog(onlyAvailable) : null;
+    if (cached) {
+      setCatalog(cached.data);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
-    equipmentApi.get_catalog(onlyAvailable).then(
+    if (cached?.fresh) {
+      return () => {
+        active = false;
+      };
+    }
+    equipmentApi.get_catalog(onlyAvailable, { force }).then(
       (data) => {
         if (!active) return;
         setCatalog(data);
@@ -109,30 +256,49 @@ export default function HomePage() {
       },
       (err: unknown) => {
         if (!active) return;
-        setCatalog([]);
-        setError(
-          getErrorMessage(
-            err,
-            "Не удалось загрузить оборудование. Попробуйте позже.",
-          ),
-        );
+        if (!cached) {
+          setCatalog([]);
+          setError(
+            getErrorMessage(
+              err,
+              "Не удалось загрузить оборудование. Попробуйте позже.",
+            ),
+          );
+        }
         setLoading(false);
       },
     );
     return () => {
       active = false;
     };
-  }, [isAuthLoading, onlyAvailable, user?.id, user?.role, reload]);
+  }, [canFetchCatalog, onlyAvailable, user?.id, user?.role, reload]);
 
-  const models = useMemo(() => {
-    const needle = searchQuery.trim().toLowerCase();
-    return catalog.filter(
-      (model) =>
-        (selectedCategory === "all" ||
-          model.category === Number(selectedCategory)) &&
-        (!needle || model.name.toLowerCase().includes(needle)),
+  const indexedCatalog = useMemo<IndexedCatalogEntry[]>(() => {
+    return [...catalog]
+      .sort((left, right) => ruNameCollator.compare(left.name, right.name))
+      .map((model) => ({
+        model,
+        nameLower: model.name.toLowerCase(),
+        plainDescription: model.description
+          ? stripMarkdownPreview(model.description)
+          : "",
+        topAttributes: Object.entries(model.attributes)
+          .slice(0, 3)
+          .map(([key, value]) => [key, String(value)] as const),
+      }));
+  }, [catalog]);
+
+  const filteredEntries = useMemo(() => {
+    const needle = deferredSearchQuery.trim().toLowerCase();
+    const categoryNumber =
+      selectedCategory === "all" ? null : Number(selectedCategory);
+    if (categoryNumber === null && !needle) return indexedCatalog;
+    return indexedCatalog.filter(
+      (entry) =>
+        (categoryNumber === null || entry.model.category === categoryNumber) &&
+        (!needle || entry.nameLower.includes(needle)),
     );
-  }, [catalog, searchQuery, selectedCategory]);
+  }, [indexedCatalog, deferredSearchQuery, selectedCategory]);
 
   function clearFilters() {
     setSearchQuery("");
@@ -142,35 +308,43 @@ export default function HomePage() {
     setSortOrder("nameAsc");
   }
 
-  function getCartQuantity(modelId: number): number {
-    return cart[modelId]?.selectedItemIds.length || 0;
-  }
-
   const hasModelFilters =
     searchQuery || selectedCategory !== "all" || sortOrder !== "nameAsc";
   const hasActiveFilters = hasModelFilters || onlyAvailable || filterFree;
-  const freeModels = useMemo(
-    () => counts && models.filter((model) => counts.get(model.id)),
-    [models, counts],
+  const freeEntries = useMemo(
+    () =>
+      counts && filteredEntries.filter((entry) => counts.get(entry.model.id)),
+    [filteredEntries, counts],
   );
-  const sortedModels = useMemo(
-    () => sortModelsByName(filterFree ? (freeModels ?? []) : models, sortOrder),
-    [filterFree, freeModels, models, sortOrder],
+  const sortedEntries = useMemo(() => {
+    const source = filterFree ? (freeEntries ?? []) : filteredEntries;
+    return sortOrder === "nameAsc" ? source : [...source].reverse();
+  }, [filterFree, freeEntries, filteredEntries, sortOrder]);
+  const cartShortage = useMemo(
+    () =>
+      counts &&
+      Object.values(cart).some(
+        (item) =>
+          item.selectedItemIds.length > (counts.get(item.model.id) ?? 0),
+      ),
+    [counts, cart],
   );
-  const cartShortage =
-    counts &&
-    Object.values(cart).some(
-      (item) => item.selectedItemIds.length > (counts.get(item.model.id) ?? 0),
-    );
+
+  const selectRef = useRef(booking.select);
+  selectRef.current = booking.select;
+  const handleSelectModel = useCallback((model: CatalogModel) => {
+    void selectRef.current(model);
+  }, []);
 
   return (
-    <main className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+    <main className="bg-background px-4 py-6">
       <div className="max-w-6xl mx-auto space-y-6">
-        <div className="bg-card/50 backdrop-blur border border-border rounded-xl p-4">
+        <div className="bg-card/85 border border-border rounded-xl p-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_auto_210px_190px]">
             <div className="relative min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
+                aria-label="Поиск оборудования"
                 placeholder="Поиск оборудования..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -244,10 +418,10 @@ export default function HomePage() {
                 <output className="text-xs sm:text-sm text-muted-foreground">
                   {checking
                     ? "Проверяем наличие…"
-                    : freeModels &&
+                    : freeEntries &&
                       !loading &&
                       !error &&
-                      `Свободно ${freeModels.length} из ${models.length}`}
+                      `Свободно ${freeEntries.length} из ${filteredEntries.length}`}
                 </output>
               </>
             )}
@@ -279,6 +453,7 @@ export default function HomePage() {
                 onClick={clearFilters}
                 className="shrink-0"
                 title="Сбросить фильтры, сохранив даты бронирования"
+                aria-label="Сбросить фильтры"
               >
                 <X className="w-4 h-4" />
               </Button>
@@ -288,12 +463,12 @@ export default function HomePage() {
           {hasModelFilters && (
             <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-border">
               {searchQuery && (
-                <span className="inline-flex items-center gap-1 bg-primary/10 text-primary text-xs font-medium px-2 py-1 rounded">
+                <span className="inline-flex items-center gap-1 bg-primary/10 text-primary-text text-xs font-medium px-2 py-1 rounded">
                   Поиск: "{searchQuery}"
                 </span>
               )}
               {selectedCategory !== "all" && (
-                <span className="inline-flex items-center gap-1 bg-primary/10 text-primary text-xs font-medium px-2 py-1 rounded">
+                <span className="inline-flex items-center gap-1 bg-primary/10 text-primary-text text-xs font-medium px-2 py-1 rounded">
                   {
                     categoryNames[
                       parseInt(selectedCategory, 10) as EquipmentCategory
@@ -302,7 +477,7 @@ export default function HomePage() {
                 </span>
               )}
               {sortOrder !== "nameAsc" && (
-                <span className="inline-flex items-center gap-1 bg-primary/10 text-primary text-xs font-medium px-2 py-1 rounded">
+                <span className="inline-flex items-center gap-1 bg-primary/10 text-primary-text text-xs font-medium px-2 py-1 rounded">
                   По названию: Я-А
                 </span>
               )}
@@ -347,8 +522,8 @@ export default function HomePage() {
               <p>Загрузка...</p>
             </div>
           </div>
-        ) : error || (filterFree && !counts) ? null : models.length > 0 &&
-          !sortedModels.length ? (
+        ) : error || (filterFree && !counts) ? null : filteredEntries.length >
+            0 && !sortedEntries.length ? (
           <div className="space-y-3 rounded-xl border px-4 py-12 text-center">
             <h3 className="font-semibold">
               На эти даты нет свободной техники по вашему запросу
@@ -360,7 +535,7 @@ export default function HomePage() {
               Показать занятые модели
             </Button>
           </div>
-        ) : models.length === 0 ? (
+        ) : filteredEntries.length === 0 ? (
           <div className="text-center py-12 bg-card/30 border border-border/50 rounded-xl">
             <div className="max-w-md mx-auto px-4">
               <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4">
@@ -385,113 +560,26 @@ export default function HomePage() {
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
-            {sortedModels.map((model) => {
-              const quantity = getCartQuantity(model.id);
-              const free = counts ? (counts.get(model.id) ?? 0) : undefined;
+            {sortedEntries.map((entry) => {
+              const modelId = entry.model.id;
+              const quantity = cart[modelId]?.selectedItemIds.length || 0;
+              const free = counts ? (counts.get(modelId) ?? 0) : undefined;
               const unavailable = free === 0 && !quantity;
 
               return (
-                <div
-                  key={model.id}
-                  className="relative backdrop-blur-sm bg-card/70 border border-border/50 rounded-2xl p-3 sm:p-5 overflow-hidden hover:bg-card/90 transition-all group flex flex-col"
-                >
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-primary/20 to-transparent rounded-full blur-3xl group-hover:scale-150 transition-transform duration-500"></div>
-
-                  <Link
-                    href={`/equipment/${model.id}`}
-                    className="relative flex flex-col flex-1 cursor-pointer"
-                  >
-                    <div className="mb-3 sm:mb-4">
-                      <div className="text-[10px] sm:text-xs text-muted-foreground mb-1 uppercase tracking-wider">
-                        {categoryNames[model.category]}
-                      </div>
-                      <h2 className="text-base sm:text-xl lg:text-2xl font-bold bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent">
-                        {model.name}
-                      </h2>
-                    </div>
-
-                    {model.description && (
-                      <p className="mb-3 line-clamp-3 whitespace-pre-line break-words text-xs leading-relaxed text-muted-foreground sm:mb-4 sm:text-sm">
-                        {stripMarkdownPreview(model.description)}
-                      </p>
-                    )}
-
-                    {Object.keys(model.attributes).length > 0 && (
-                      <div className="space-y-2 mb-4">
-                        {Object.entries(model.attributes)
-                          .slice(0, 3)
-                          .map(([key, value]) => (
-                            <div
-                              key={key}
-                              className="flex items-center justify-between gap-2 bg-secondary/30 backdrop-blur rounded-lg px-2 sm:px-3 py-2"
-                            >
-                              <span className="min-w-0 truncate text-[10px] sm:text-xs text-muted-foreground font-medium">
-                                {key}
-                              </span>
-                              <span className="min-w-0 truncate text-[10px] sm:text-xs text-foreground font-semibold">
-                                {String(value)}
-                              </span>
-                            </div>
-                          ))}
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-2 text-xs mt-auto pt-3 border-t border-border/30">
-                      <div
-                        className={`w-2 h-2 rounded-full ${
-                          model.access === EquipmentAccess.User
-                            ? "bg-green-500"
-                            : model.access === EquipmentAccess.Osnova
-                              ? "bg-yellow-500"
-                              : "bg-red-500"
-                        } shadow-lg`}
-                      ></div>
-                      <span className="text-muted-foreground">
-                        <span className="text-foreground font-medium">
-                          {accessNames[model.access]}
-                        </span>
-                      </span>
-                    </div>
-                  </Link>
-
-                  <div className="relative mt-3">
-                    {free !== undefined && (
-                      <p
-                        className={cn(
-                          "mb-2 text-xs sm:text-sm font-medium",
-                          free
-                            ? "text-[var(--success)]"
-                            : "text-muted-foreground",
-                        )}
-                      >
-                        {free
-                          ? `Свободно ${free} шт.`
-                          : "Нет свободных экземпляров"}
-                      </p>
-                    )}
-                    <Button
-                      onClick={() => void booking.select(model)}
-                      disabled={
-                        booking.isBusy || unavailable || (checking && !quantity)
-                      }
-                      variant={quantity > 0 ? "outline" : "default"}
-                      className={cn(
-                        "w-full h-10",
-                        booking.isRemoval(model.id) &&
-                          "text-destructive hover:bg-destructive/10 hover:text-destructive",
-                      )}
-                      size="sm"
-                    >
-                      {booking.isRemoval(model.id) && (
-                        <Trash2
-                          className="size-4 shrink-0"
-                          aria-hidden="true"
-                        />
-                      )}
-                      {unavailable ? "Занято" : booking.getLabel(model.id)}
-                    </Button>
-                  </div>
-                </div>
+                <CatalogModelCard
+                  key={modelId}
+                  entry={entry}
+                  free={free}
+                  quantity={quantity}
+                  label={booking.getLabel(modelId)}
+                  isRemoval={booking.isRemoval(modelId)}
+                  disabled={
+                    booking.isBusy || unavailable || (checking && !quantity)
+                  }
+                  unavailable={unavailable}
+                  onSelect={handleSelectModel}
+                />
               );
             })}
           </div>

@@ -18,7 +18,6 @@ import type {
   TelegramLinkCodeResponse,
   UserResponseDto,
 } from "@/app/models/user/user";
-import { PasswordForm } from "@/components/auth/PasswordForm";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { ProfileHeader } from "@/components/profile/ProfileHeader";
 import {
@@ -38,6 +37,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
+import { backLabelFor, goBack, readFrom } from "@/lib/backLink";
+import { invalidateUserCaches, queryCache } from "@/lib/queryCache";
+import { getRoleLabel, hasRoninAccess } from "@/lib/roles";
+import { userApi } from "@/lib/userApi";
+import { getErrorMessage } from "@/lib/userFacingMessages";
 
 const AvatarEditor = dynamic(
   () =>
@@ -45,10 +49,14 @@ const AvatarEditor = dynamic(
   { ssr: false },
 );
 
-import { backLabelFor, goBack, readFrom } from "@/lib/backLink";
-import { getRoleLabel, hasRoninAccess } from "@/lib/roles";
-import { userApi } from "@/lib/userApi";
-import { getErrorMessage } from "@/lib/userFacingMessages";
+const PasswordForm = dynamic(
+  () =>
+    import("@/components/auth/PasswordForm").then((mod) => mod.PasswordForm),
+  { ssr: false },
+);
+
+const PROFILE_CACHE_KEY = "profile:me";
+const PROFILE_CACHE_TTL_MS = 30_000;
 
 export default function ProfilePage() {
   // useSearchParams needs a Suspense boundary on a statically rendered page.
@@ -80,6 +88,8 @@ function ProfileContent() {
 
   const updateUser = (data: UserResponseDto) => {
     requestVersion.current += 1;
+    invalidateUserCaches();
+    queryCache.set(PROFILE_CACHE_KEY, data, PROFILE_CACHE_TTL_MS);
     setUserData(data);
     setUser({
       id: String(data.id),
@@ -94,12 +104,18 @@ function ProfileContent() {
 
   useEffect(() => {
     let active = true;
-    const fetchUser = async () => {
+    const cached = queryCache.peek<UserResponseDto>(PROFILE_CACHE_KEY);
+    if (cached) {
+      setUserData(cached.data);
+      setLoading(false);
+    }
+    const fetchUser = async (background = false) => {
       const version = ++requestVersion.current;
       const isCurrent = () => active && requestVersion.current === version;
       try {
         const data = await userApi.get_me();
         if (isCurrent()) {
+          queryCache.set(PROFILE_CACHE_KEY, data, PROFILE_CACHE_TTL_MS);
           setUserData(data);
           setError(null);
           setUser({
@@ -113,17 +129,22 @@ function ProfileContent() {
           });
         }
       } catch (err) {
-        if (isCurrent())
+        if (isCurrent() && !background)
           setError(getErrorMessage(err, "Ошибка загрузки данных"));
       } finally {
         if (isCurrent()) setLoading(false);
       }
     };
-    void fetchUser();
-    window.addEventListener("focus", fetchUser);
+    if (!cached?.fresh) {
+      void fetchUser(Boolean(cached));
+    }
+    const onFocus = () => {
+      void fetchUser(true);
+    };
+    window.addEventListener("focus", onFocus);
     return () => {
       active = false;
-      window.removeEventListener("focus", fetchUser);
+      window.removeEventListener("focus", onFocus);
     };
   }, [setUser]);
 
@@ -192,7 +213,7 @@ function ProfileContent() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8">
+    <div className="mx-auto w-full max-w-2xl px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:pb-8">
       <ProfileHeader
         user={userData}
         backHref={from ?? undefined}
@@ -270,25 +291,27 @@ function ProfileContent() {
         />
         <SessionsPanel key={sessionsVersion} />
       </div>
-      <Dialog open={showPasswordDialog} onOpenChange={setShowPasswordDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Сменить пароль</DialogTitle>
-            <DialogDescription>
-              Вы останетесь в аккаунте на этом устройстве. Остальные сеансы
-              завершатся.
-            </DialogDescription>
-          </DialogHeader>
-          <PasswordForm
-            login={userData.login}
-            onSaved={() => {
-              setShowPasswordDialog(false);
-              setSessionsVersion((version) => version + 1);
-              toast.success("Пароль изменён");
-            }}
-          />
-        </DialogContent>
-      </Dialog>
+      {showPasswordDialog && (
+        <Dialog open={showPasswordDialog} onOpenChange={setShowPasswordDialog}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Сменить пароль</DialogTitle>
+              <DialogDescription>
+                Вы останетесь в аккаунте на этом устройстве. Остальные сеансы
+                завершатся.
+              </DialogDescription>
+            </DialogHeader>
+            <PasswordForm
+              login={userData.login}
+              onSaved={() => {
+                setShowPasswordDialog(false);
+                setSessionsVersion((version) => version + 1);
+                toast.success("Пароль изменён");
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
       {showAvatarDialog && (
         <AvatarEditor
           user={userData}

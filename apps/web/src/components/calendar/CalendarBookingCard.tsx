@@ -14,16 +14,25 @@ export function CalendarBookingCard({
       <div className="mb-2 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-sm font-semibold">
-            <User className="h-4 w-4 shrink-0 text-primary" />
+            <User className="h-4 w-4 shrink-0 text-primary-text" />
             <span className="truncate">{booking.userName}</span>
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
-            {booking.telegramUsername
-              ? `@${booking.telegramUsername}`
-              : "Контакт не указан"}
+            {booking.telegramUsername ? (
+              <a
+                href={`https://t.me/${booking.telegramUsername.replace(/^@/, "")}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-primary-text hover:underline"
+              >
+                @{booking.telegramUsername.replace(/^@/, "")}
+              </a>
+            ) : (
+              "Контакт не указан"
+            )}
           </div>
         </div>
-        <span className="rounded-full bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary dark:text-blue-300">
+        <span className="rounded-full bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary-text">
           {bookingStatusNames[booking.status]}
         </span>
       </div>

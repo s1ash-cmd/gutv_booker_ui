@@ -73,6 +73,7 @@ export function BookingEquipmentList({
                       ? withFrom(`/equipment/${modelId}`, from)
                       : `/equipment/${modelId}`
                   }
+                  prefetch={false}
                   className="block break-words text-sm font-medium outline-none after:absolute after:inset-0 after:content-['']"
                 >
                   {model.modelName}

@@ -36,6 +36,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useHoverPrefetch } from "@/hooks/use-hover-prefetch";
 import {
   type AdminDashboardBooking,
   type AdminDashboardSummary,
@@ -55,6 +56,8 @@ import {
   unitForms,
 } from "@/lib/bookingPresentation";
 import { formatStudioDayTime } from "@/lib/dateFormat";
+import { prefetchBookingDetail } from "@/lib/prefetch";
+import { invalidateBookingCaches } from "@/lib/queryCache";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
 
@@ -63,18 +66,20 @@ const OLD_OVERDUE_THRESHOLD_DAYS = 7;
 function UserAvatar({
   name,
   login,
+  role,
   avatarSeed,
   avatarUrl,
 }: {
   name: string;
   login: string;
+  role: string;
   avatarSeed: string | null;
   avatarUrl: string | null;
 }) {
   return (
-    <Avatar className="size-8 shrink-0">
+    <Avatar userRole={role} className="size-8 shrink-0">
       <AvatarImage
-        src={getAvatarUrl(avatarSeed || login, avatarUrl ?? undefined)}
+        src={getAvatarUrl(login, role, avatarSeed, avatarUrl)}
         alt=""
       />
       <AvatarFallback className="text-xs">
@@ -132,6 +137,9 @@ function BookingRow({
   completing?: boolean;
   actionsDisabled?: boolean;
 }) {
+  const prefetchHandlers = useHoverPrefetch(() =>
+    prefetchBookingDetail(booking.id),
+  );
   return (
     <li
       className={cn(
@@ -143,6 +151,7 @@ function BookingRow({
       <UserAvatar
         name={booking.userName}
         login={booking.login}
+        role={booking.userRole}
         avatarSeed={booking.userAvatarSeed}
         avatarUrl={booking.userAvatarUrl}
       />
@@ -150,6 +159,8 @@ function BookingRow({
         <div className="flex items-center gap-2">
           <Link
             href={`/dashboard/bookings/${booking.id}`}
+            prefetch={false}
+            {...prefetchHandlers}
             className="block truncate text-sm font-medium outline-none after:absolute after:inset-0 after:content-['']"
           >
             {booking.reason}
@@ -214,19 +225,28 @@ function DashboardSummaryContent() {
 
   const loadSummary = useCallback(async (isRefresh = false) => {
     const id = ++requestIdRef.current;
-    if (isRefresh) {
+    const cached = !isRefresh ? adminDashboardApi.peekSummary() : null;
+    if (cached) {
+      setSummary(cached.data);
+      setLoading(false);
+      if (cached.fresh) {
+        setRefreshing(false);
+        return;
+      }
+      setRefreshing(true);
+    } else if (isRefresh) {
       setRefreshing(true);
     } else {
       setLoading(true);
     }
     setError(null);
     try {
-      const data = await adminDashboardApi.getSummary();
+      const data = await adminDashboardApi.getSummary({ force: isRefresh });
       if (id === requestIdRef.current) {
         setSummary(data);
       }
     } catch (err: unknown) {
-      if (id === requestIdRef.current) {
+      if (id === requestIdRef.current && !cached) {
         setError(getErrorMessage(err, "Не удалось загрузить сводку панели"));
       }
     } finally {
@@ -250,6 +270,7 @@ function DashboardSummaryContent() {
     setActionNotice(null);
     try {
       await bookingApi.complete(booking.id, booking.revision);
+      invalidateBookingCaches();
       setActionNotice(`Бронирование #${booking.id} отмечено завершённым.`);
       await loadSummary(true);
     } catch (err: unknown) {
@@ -297,7 +318,7 @@ function DashboardSummaryContent() {
   const anyActionBusy = completingId !== null || bulkCompleting;
 
   return (
-    <div className="p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:p-6 md:pb-8">
+    <div className="p-4 pb-6 md:p-6 md:pb-8">
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card/60 p-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -658,6 +679,7 @@ function DashboardSummaryContent() {
                       <li key={item.id}>
                         <Link
                           href={`/dashboard/feedback?id=${item.id}`}
+                          prefetch={false}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-3 transition-colors hover:bg-secondary/50"
                         >
                           <div className="min-w-0 flex-1">

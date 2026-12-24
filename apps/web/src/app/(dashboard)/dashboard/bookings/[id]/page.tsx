@@ -13,14 +13,12 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BookingResponseDto } from "@/app/models/booking/booking";
-import {
-  BookingActionDialogs,
-  type ReplaceRequest,
-} from "@/components/bookings/BookingActionDialogs";
+import type { ReplaceRequest } from "@/components/bookings/BookingActionDialogs";
 import { BookingEquipmentList } from "@/components/bookings/BookingEquipmentList";
 import { BookingHistory } from "@/components/bookings/BookingHistory";
 import { ErrorMessage } from "@/components/ErrorMessage";
@@ -28,6 +26,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCartCore } from "@/contexts/CartContext";
+import { useHoverPrefetch } from "@/hooks/use-hover-prefetch";
 import { getAvatarUrl } from "@/lib/avatar";
 import { goBackOrFallback, withFrom } from "@/lib/backLink";
 import { bookingApi } from "@/lib/bookingApi";
@@ -38,10 +37,24 @@ import {
 } from "@/lib/bookingPresentation";
 import { formatStudioDateTime } from "@/lib/dateFormat";
 import {
+  BOOKING_DETAIL_TTL_MS,
+  bookingDetailCacheKey,
+  prefetchUserDetail,
+} from "@/lib/prefetch";
+import { invalidateBookingCaches, queryCache } from "@/lib/queryCache";
+import {
   formatWarningMessages,
   getErrorMessage,
 } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
+
+const BookingActionDialogs = dynamic(
+  () =>
+    import("@/components/bookings/BookingActionDialogs").then(
+      (mod) => mod.BookingActionDialogs,
+    ),
+  { ssr: false },
+);
 
 // The server refuses to discard a cart's contents unless the request says the user agreed.
 function isReplaceRequired(error: unknown) {
@@ -78,8 +91,15 @@ export default function BookingDetailPage() {
   currentBookingId.current = bookingId;
   const latestBookingRequest = useRef(0);
 
-  const [booking, setBooking] = useState<BookingResponseDto | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialBooking =
+    Number.isInteger(bookingId) && bookingId > 0
+      ? queryCache.peek<BookingResponseDto>(bookingDetailCacheKey(bookingId))
+      : null;
+
+  const [booking, setBooking] = useState<BookingResponseDto | null>(
+    () => initialBooking?.data ?? null,
+  );
+  const [loading, setLoading] = useState(() => !initialBooking);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
@@ -94,33 +114,55 @@ export default function BookingDetailPage() {
     null,
   );
 
-  const loadBooking = useCallback(async () => {
-    const requestId = ++latestBookingRequest.current;
-    const isCurrent = () =>
-      requestId === latestBookingRequest.current &&
-      currentBookingId.current === bookingId;
-    if (!Number.isInteger(bookingId) || bookingId <= 0) {
-      setError("Некорректный идентификатор бронирования");
-      setLoading(false);
-      return;
-    }
+  const loadBooking = useCallback(
+    async (force = false) => {
+      const requestId = ++latestBookingRequest.current;
+      const isCurrent = () =>
+        requestId === latestBookingRequest.current &&
+        currentBookingId.current === bookingId;
+      if (!Number.isInteger(bookingId) || bookingId <= 0) {
+        setBooking(null);
+        setError("Некорректный идентификатор бронирования");
+        setLoading(false);
+        return;
+      }
 
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await bookingApi.get_by_id(bookingId);
-      if (isCurrent()) setBooking(data);
-    } catch (err: unknown) {
-      console.error("Ошибка загрузки бронирования:", err);
-      if (isCurrent())
-        setError(getErrorMessage(err, "Не удалось загрузить бронирование"));
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
-  }, [bookingId]);
+      const cacheKey = bookingDetailCacheKey(bookingId);
+      const cached = !force
+        ? queryCache.peek<BookingResponseDto>(cacheKey)
+        : null;
+      if (cached) {
+        setBooking(cached.data);
+        setLoading(false);
+        setError(null);
+        if (cached.fresh) return;
+      } else if (!force) {
+        setBooking(null);
+        setLoading(true);
+        setError(null);
+      } else {
+        setError(null);
+      }
+
+      try {
+        const data = await queryCache.getOrFetch(
+          cacheKey,
+          () => bookingApi.get_by_id(bookingId),
+          { ttlMs: BOOKING_DETAIL_TTL_MS, force },
+        );
+        if (isCurrent()) setBooking(data);
+      } catch (err: unknown) {
+        console.error("Ошибка загрузки бронирования:", err);
+        if (isCurrent() && !cached)
+          setError(getErrorMessage(err, "Не удалось загрузить бронирование"));
+      } finally {
+        if (isCurrent()) setLoading(false);
+      }
+    },
+    [bookingId],
+  );
 
   useEffect(() => {
-    setBooking(null);
     setActionError(null);
     setShowApproveDialog(false);
     setShowRejectDialog(false);
@@ -129,7 +171,7 @@ export default function BookingDetailPage() {
     setShowDeleteDialog(false);
     setReplaceRequest(null);
     setAdminComment("");
-    void loadBooking();
+    void loadBooking(false);
     return () => {
       latestBookingRequest.current++;
     };
@@ -141,9 +183,10 @@ export default function BookingDetailPage() {
       setActionLoading(true);
       setActionError(null);
       await bookingApi.approve(bookingId, adminComment, booking.revision);
+      invalidateBookingCaches();
       setShowApproveDialog(false);
       setAdminComment("");
-      await loadBooking();
+      await loadBooking(true);
     } catch (err: unknown) {
       console.error("Ошибка одобрения:", err);
       setShowApproveDialog(false);
@@ -159,9 +202,10 @@ export default function BookingDetailPage() {
       setActionLoading(true);
       setActionError(null);
       await bookingApi.reject(bookingId, adminComment, booking.revision);
+      invalidateBookingCaches();
       setShowRejectDialog(false);
       setAdminComment("");
-      await loadBooking();
+      await loadBooking(true);
     } catch (err: unknown) {
       console.error("Ошибка отклонения:", err);
       setShowRejectDialog(false);
@@ -181,9 +225,10 @@ export default function BookingDetailPage() {
         booking.revision,
         adminComment || undefined,
       );
+      invalidateBookingCaches();
       setShowCancelDialog(false);
       setAdminComment("");
-      await loadBooking();
+      await loadBooking(true);
     } catch (err: unknown) {
       console.error("Ошибка отмены:", err);
       setShowCancelDialog(false);
@@ -199,8 +244,9 @@ export default function BookingDetailPage() {
       setActionLoading(true);
       setActionError(null);
       await bookingApi.complete(bookingId, booking.revision);
+      invalidateBookingCaches();
       setShowCompleteDialog(false);
-      await loadBooking();
+      await loadBooking(true);
     } catch (err: unknown) {
       console.error("Ошибка завершения:", err);
       setShowCompleteDialog(false);
@@ -216,6 +262,7 @@ export default function BookingDetailPage() {
       setActionLoading(true);
       setActionError(null);
       await bookingApi.delete(bookingId, booking.revision);
+      invalidateBookingCaches();
       setShowDeleteDialog(false);
       // The server drops any cart draft that was editing this booking.
       if (editingBookingId === bookingId)
@@ -357,7 +404,7 @@ export default function BookingDetailPage() {
   if (loading) {
     return (
       <div className="w-full max-w-full overflow-x-hidden min-h-screen bg-background">
-        <div className="px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+        <div className="px-4 py-6">
           <div className="max-w-4xl mx-auto w-full">
             <div className="text-center py-12">
               <div className="inline-flex items-center gap-2 text-muted-foreground">
@@ -374,7 +421,7 @@ export default function BookingDetailPage() {
   if (error || !booking) {
     return (
       <div className="w-full max-w-full overflow-x-hidden min-h-screen bg-background">
-        <div className="px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+        <div className="px-4 py-6">
           <div className="max-w-4xl mx-auto w-full">
             <Button
               variant="ghost"
@@ -387,7 +434,7 @@ export default function BookingDetailPage() {
 
             <ErrorMessage
               message={error || "Бронирование не найдено"}
-              onRetry={() => void loadBooking()}
+              onRetry={() => void loadBooking(true)}
             />
             <Button
               variant="outline"
@@ -405,7 +452,7 @@ export default function BookingDetailPage() {
 
   return (
     <div className="w-full max-w-full overflow-x-hidden min-h-screen bg-background">
-      <div className="px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+      <div className="px-4 py-6">
         <div className="max-w-4xl mx-auto w-full space-y-6">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-4 overflow-hidden flex-1">
@@ -481,7 +528,7 @@ export default function BookingDetailPage() {
                       href={`https://t.me/${booking.telegramUsername}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-sm font-mono font-semibold text-primary hover:underline truncate block"
+                      className="text-sm font-mono font-semibold text-primary-text hover:underline truncate block"
                     >
                       {booking.telegramUsername}
                     </a>
@@ -680,31 +727,38 @@ export default function BookingDetailPage() {
             </div>
           )}
 
-          <BookingActionDialogs
-            bookingId={booking.id}
-            actionLoading={actionLoading}
-            isCartUpdating={isCartUpdating}
-            replaceRequest={replaceRequest}
-            setReplaceRequest={setReplaceRequest}
-            onConfirmReplace={(action) => void runCartAction(action, true)}
-            showApproveDialog={showApproveDialog}
-            setShowApproveDialog={setShowApproveDialog}
-            onApprove={() => void handleApprove()}
-            showRejectDialog={showRejectDialog}
-            setShowRejectDialog={setShowRejectDialog}
-            onReject={() => void handleReject()}
-            showCancelDialog={showCancelDialog}
-            setShowCancelDialog={setShowCancelDialog}
-            onCancel={() => void handleCancel()}
-            showDeleteDialog={showDeleteDialog}
-            setShowDeleteDialog={setShowDeleteDialog}
-            onDelete={() => void handleDelete()}
-            showCompleteDialog={showCompleteDialog}
-            setShowCompleteDialog={setShowCompleteDialog}
-            onComplete={() => void handleComplete()}
-            adminComment={adminComment}
-            setAdminComment={setAdminComment}
-          />
+          {(replaceRequest !== null ||
+            showApproveDialog ||
+            showRejectDialog ||
+            showCancelDialog ||
+            showDeleteDialog ||
+            showCompleteDialog) && (
+            <BookingActionDialogs
+              bookingId={booking.id}
+              actionLoading={actionLoading}
+              isCartUpdating={isCartUpdating}
+              replaceRequest={replaceRequest}
+              setReplaceRequest={setReplaceRequest}
+              onConfirmReplace={(action) => void runCartAction(action, true)}
+              showApproveDialog={showApproveDialog}
+              setShowApproveDialog={setShowApproveDialog}
+              onApprove={() => void handleApprove()}
+              showRejectDialog={showRejectDialog}
+              setShowRejectDialog={setShowRejectDialog}
+              onReject={() => void handleReject()}
+              showCancelDialog={showCancelDialog}
+              setShowCancelDialog={setShowCancelDialog}
+              onCancel={() => void handleCancel()}
+              showDeleteDialog={showDeleteDialog}
+              setShowDeleteDialog={setShowDeleteDialog}
+              onDelete={() => void handleDelete()}
+              showCompleteDialog={showCompleteDialog}
+              setShowCompleteDialog={setShowCompleteDialog}
+              onComplete={() => void handleComplete()}
+              adminComment={adminComment}
+              setAdminComment={setAdminComment}
+            />
+          )}
         </div>
       </div>
     </div>
@@ -718,6 +772,9 @@ function BookingUserHeader({
   booking: BookingResponseDto;
   href: string | null;
 }) {
+  const prefetchHandlers = useHoverPrefetch(() => {
+    if (href && booking.userId) prefetchUserDetail(booking.userId);
+  });
   const content = (
     <>
       <Avatar userRole={booking.userRole} className="h-10 w-10">
@@ -750,6 +807,8 @@ function BookingUserHeader({
   return (
     <Link
       href={href}
+      prefetch={false}
+      {...prefetchHandlers}
       className="group -m-2 mb-2 flex items-center gap-3 rounded-lg p-2 transition-colors hover:bg-secondary/50"
     >
       {content}

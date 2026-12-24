@@ -4,7 +4,7 @@ import { addDays, addWeeks, format, startOfDay, startOfWeek } from "date-fns";
 import { ru } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Filter, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { BookingCalendarItemDto } from "@/app/models/booking/booking";
 import { CalendarBookingCard } from "@/components/calendar/CalendarBookingCard";
 import {
@@ -34,7 +34,30 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { bookingApi } from "@/lib/bookingApi";
 import { studioDayBoundsMs } from "@/lib/dateFormat";
 import { equipmentApi } from "@/lib/equipmentApi";
+import { scheduleIdleTask } from "@/lib/prefetch";
+import { queryCache } from "@/lib/queryCache";
 import { getErrorMessage } from "@/lib/userFacingMessages";
+
+const CALENDAR_CACHE_TTL_MS = 20_000;
+const categoryCollator = new Intl.Collator("ru");
+const inventoryCollator = new Intl.Collator("ru", { numeric: true });
+
+function computeWeekRange(weekStartTimestamp: number) {
+  const start = new Date(weekStartTimestamp);
+  const weekDays = Array.from({ length: 7 }, (_, index) =>
+    addDays(start, index),
+  );
+  const last = weekDays[6];
+  return {
+    days: weekDays,
+    startIso: new Date(studioDayBoundsMs(start).startMs).toISOString(),
+    endIso: new Date(studioDayBoundsMs(last).endMs).toISOString(),
+    interval:
+      start.getMonth() === last.getMonth()
+        ? `${format(start, "d")}–${format(last, "d MMMM", { locale: ru })}`
+        : `${format(start, "d MMM", { locale: ru })} — ${format(last, "d MMM", { locale: ru })}`,
+  };
+}
 
 const categories: Record<string, string> = {
   Camera: "Камеры",
@@ -59,6 +82,7 @@ export function CalendarTimeline() {
   const showMobileDetails = useIsMobile();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [onlyBooked, setOnlyBooked] = useState(false);
   const [category, setCategory] = useState("");
   const [bookings, setBookings] = useState<BookingCalendarItemDto[]>([]);
@@ -71,37 +95,67 @@ export function CalendarTimeline() {
   const [bookingsReloadKey, setBookingsReloadKey] = useState(0);
   const [inventoryReloadKey, setInventoryReloadKey] = useState(0);
 
-  const start = weekStart(day);
-  const days = Array.from({ length: 7 }, (_, index) => addDays(start, index));
-  const startIso = new Date(studioDayBoundsMs(start).startMs).toISOString();
-  const endIso = new Date(
-    studioDayBoundsMs(addDays(start, 6)).endMs,
-  ).toISOString();
-  const last = days[6];
-  const interval =
-    start.getMonth() === last.getMonth()
-      ? `${format(start, "d")}–${format(last, "d MMMM", { locale: ru })}`
-      : `${format(start, "d MMM", { locale: ru })} — ${format(last, "d MMM", { locale: ru })}`;
+  const weekStartMs = weekStart(day).getTime();
+
+  const { days, startIso, endIso, interval } = useMemo(
+    () => computeWeekRange(weekStartMs),
+    [weekStartMs],
+  );
+
+  function prefetchWeekForDate(targetDay: Date) {
+    if (!isAuth) return;
+    const { startIso: start, endIso: end } = computeWeekRange(
+      weekStart(targetDay).getTime(),
+    );
+    const key = `calendar:${start}:${end}`;
+    if (queryCache.peek(key)?.fresh) return;
+    void queryCache
+      .getOrFetch(key, () => bookingApi.get_calendar(start, end), {
+        ttlMs: CALENDAR_CACHE_TTL_MS,
+      })
+      .catch(() => undefined);
+  }
 
   useEffect(() => {
-    if (!isLoading && !isAuth) router.replace("/login");
+    if (!isLoading && !isAuth) router.replace("/login?next=%2Fcalendar%2Fnew");
   }, [isLoading, isAuth, router]);
 
   useEffect(() => {
     if (!isAuth) return;
-    void bookingsReloadKey;
     let active = true;
+    const cacheKey = `calendar:${startIso}:${endIso}`;
+    const force = bookingsReloadKey > 0;
+    const cached = !force
+      ? queryCache.peek<BookingCalendarItemDto[]>(cacheKey)
+      : null;
+
     setBookingError(null);
-    setWeekLoading(true);
-    bookingApi
-      .get_calendar(startIso, endIso)
+    if (cached) {
+      setBookings(cached.data);
+      setLoadedWeek(startIso);
+      setWeekLoading(false);
+    } else {
+      setWeekLoading(true);
+    }
+
+    if (cached?.fresh) {
+      return () => {
+        active = false;
+      };
+    }
+
+    queryCache
+      .getOrFetch(cacheKey, () => bookingApi.get_calendar(startIso, endIso), {
+        ttlMs: CALENDAR_CACHE_TTL_MS,
+        force,
+      })
       .then((result) => {
         if (!active) return;
         setBookings(result);
         setLoadedWeek(startIso);
       })
       .catch((error: unknown) => {
-        if (active)
+        if (active && !cached)
           setBookingError(
             getErrorMessage(error, "Не удалось загрузить календарь"),
           );
@@ -114,27 +168,60 @@ export function CalendarTimeline() {
     };
   }, [isAuth, startIso, endIso, bookingsReloadKey]);
 
+  // Idle-prefetch next week once current week finishes loading.
+  useEffect(() => {
+    if (!isAuth || weekLoading || bookingError || loadedWeek !== startIso) {
+      return;
+    }
+    return scheduleIdleTask(() => {
+      const { startIso: start, endIso: end } = computeWeekRange(
+        weekStart(addWeeks(new Date(weekStartMs), 1)).getTime(),
+      );
+      const key = `calendar:${start}:${end}`;
+      if (queryCache.peek(key)?.fresh) return;
+      void queryCache
+        .getOrFetch(key, () => bookingApi.get_calendar(start, end), {
+          ttlMs: CALENDAR_CACHE_TTL_MS,
+        })
+        .catch(() => undefined);
+    });
+  }, [isAuth, weekLoading, bookingError, loadedWeek, startIso, weekStartMs]);
+
   useEffect(() => {
     if (!isAuth) return;
-    void inventoryReloadKey;
     let active = true;
+    const force = inventoryReloadKey > 0;
+    const mapToUnits = (
+      items: Awaited<ReturnType<typeof equipmentApi.get_all_items>>,
+    ): CalendarUnit[] =>
+      items.map((item) => ({
+        modelName: item.modelName ?? "Оборудование",
+        inventoryNumber: item.inventoryNumber,
+        category: item.modelCategory ?? "Other",
+        operable: item.available,
+      }));
+
     setInventoryError(null);
+    const cached = !force ? equipmentApi.peek_all_items() : null;
+    if (cached) {
+      setInventory(mapToUnits(cached.data));
+      setInventoryReady(true);
+    }
+    if (cached?.fresh) {
+      return () => {
+        active = false;
+      };
+    }
+
     equipmentApi
-      .get_all_items()
+      .get_all_items({ force })
       .then((items) => {
         if (!active) return;
-        setInventory(
-          items.map((item) => ({
-            modelName: item.modelName ?? "Оборудование",
-            inventoryNumber: item.inventoryNumber,
-            category: item.modelCategory ?? "Other",
-            operable: item.available,
-          })),
-        );
+        setInventory(mapToUnits(items));
         setInventoryReady(true);
       })
       .catch((error: unknown) => {
-        if (active)
+        if (active && !cached)
           setInventoryError(
             getErrorMessage(error, "Не удалось загрузить оборудование"),
           );
@@ -144,76 +231,125 @@ export function CalendarTimeline() {
     };
   }, [isAuth, inventoryReloadKey]);
 
-  const normalized = query.trim().toLocaleLowerCase("ru");
-  const matches = (value: string) =>
-    value.toLocaleLowerCase("ru").includes(normalized);
-  const filtered = bookings.filter((booking) =>
-    matches(
-      [
-        booking.userName,
-        booking.telegramUsername,
-        booking.reason,
-        ...booking.equipment.map(
-          (item) => `${item.modelName} ${item.inventoryNumber}`,
-        ),
-      ].join(" "),
-    ),
+  const indexedBookings = useMemo(
+    () =>
+      bookings.map((booking) => ({
+        booking,
+        searchText: [
+          booking.userName,
+          booking.telegramUsername,
+          booking.reason,
+          ...booking.equipment.map(
+            (item) => `${item.modelName} ${item.inventoryNumber}`,
+          ),
+        ]
+          .join(" ")
+          .toLocaleLowerCase("ru"),
+      })),
+    [bookings],
   );
-  const units = new Map(inventory.map((unit) => [unit.inventoryNumber, unit]));
-  for (const booking of bookings) {
-    for (const item of booking.equipment) {
-      if (!units.has(item.inventoryNumber)) {
-        units.set(item.inventoryNumber, {
-          ...item,
-          category: "Other",
-          operable: true,
-        });
+
+  const sortedAllUnits = useMemo(() => {
+    const units = new Map<string, CalendarUnit>();
+    for (const unit of inventory) {
+      units.set(unit.inventoryNumber, unit);
+    }
+    for (const booking of bookings) {
+      for (const item of booking.equipment) {
+        if (!units.has(item.inventoryNumber)) {
+          units.set(item.inventoryNumber, {
+            ...item,
+            category: "Other",
+            operable: true,
+          });
+        }
       }
     }
-  }
-  const matchingInventory = new Set(
-    filtered.flatMap((booking) =>
-      booking.equipment.map((item) => item.inventoryNumber),
-    ),
+    return Array.from(units.values())
+      .sort(
+        (a, b) =>
+          categoryCollator.compare(
+            categories[a.category] ?? a.category,
+            categories[b.category] ?? b.category,
+          ) || inventoryCollator.compare(a.inventoryNumber, b.inventoryNumber),
+      )
+      .map((unit) => ({
+        unit,
+        searchText:
+          `${unit.modelName} ${unit.inventoryNumber}`.toLocaleLowerCase("ru"),
+      }));
+  }, [inventory, bookings]);
+
+  const { filtered, visibleUnits, visibleOnGrid } = useMemo(() => {
+    const normalized = deferredQuery.trim().toLocaleLowerCase("ru");
+    const matchingBookings = normalized
+      ? indexedBookings
+          .filter((entry) => entry.searchText.includes(normalized))
+          .map((entry) => entry.booking)
+      : bookings;
+
+    const matchingInventory = new Set<string>();
+    for (const booking of matchingBookings) {
+      for (const item of booking.equipment) {
+        matchingInventory.add(item.inventoryNumber);
+      }
+    }
+
+    const unitsList: CalendarUnit[] = [];
+    const onGrid = new Set<string>();
+    for (const { unit, searchText } of sortedAllUnits) {
+      if (category && unit.category !== category) continue;
+      if (
+        matchingInventory.has(unit.inventoryNumber) ||
+        (!onlyBooked && (!normalized || searchText.includes(normalized)))
+      ) {
+        unitsList.push(unit);
+        onGrid.add(unit.inventoryNumber);
+      }
+    }
+    return {
+      filtered: matchingBookings,
+      visibleUnits: unitsList,
+      visibleOnGrid: onGrid,
+    };
+  }, [
+    deferredQuery,
+    indexedBookings,
+    bookings,
+    sortedAllUnits,
+    category,
+    onlyBooked,
+  ]);
+
+  const selected = useMemo(
+    () =>
+      selectedId === null
+        ? undefined
+        : filtered.find(
+            (booking) =>
+              booking.id === selectedId &&
+              booking.equipment.some((item) =>
+                visibleOnGrid.has(item.inventoryNumber),
+              ),
+          ),
+    [selectedId, filtered, visibleOnGrid],
   );
-  const visibleUnits = Array.from(units.values())
-    .filter(
-      (unit) =>
-        (!category || unit.category === category) &&
-        (matchingInventory.has(unit.inventoryNumber) ||
-          (!onlyBooked &&
-            matches(`${unit.modelName} ${unit.inventoryNumber}`))),
-    )
-    .sort(
-      (a, b) =>
-        (categories[a.category] ?? a.category).localeCompare(
-          categories[b.category] ?? b.category,
-          "ru",
-        ) ||
-        a.inventoryNumber.localeCompare(b.inventoryNumber, "ru", {
-          numeric: true,
-        }),
-    );
-  const visibleOnGrid = new Set(
-    visibleUnits.map((unit) => unit.inventoryNumber),
-  );
-  const selected = filtered.find(
-    (booking) =>
-      booking.id === selectedId &&
-      booking.equipment.some((item) => visibleOnGrid.has(item.inventoryNumber)),
-  );
+
   const error = bookingError ?? inventoryError;
   const loading =
     weekLoading ||
     (loadedWeek === null && !bookingError) ||
     (!inventoryReady && !inventoryError);
   const keepTimeline = loadedWeek !== null && inventoryReady;
-  const timelineDays =
-    keepTimeline && loadedWeek !== startIso
-      ? Array.from({ length: 7 }, (_, index) =>
-          addDays(new Date(loadedWeek), index),
-        )
-      : days;
+  const timelineDays = useMemo(
+    () =>
+      keepTimeline && loadedWeek !== startIso
+        ? Array.from({ length: 7 }, (_, index) =>
+            addDays(new Date(loadedWeek), index),
+          )
+        : days,
+    [keepTimeline, loadedWeek, startIso, days],
+  );
 
   useEffect(() => {
     if (
@@ -230,14 +366,14 @@ export function CalendarTimeline() {
     setSelectedId(null);
   }
 
-  if (!isAuth || isLoading) {
+  if (!isAuth) {
     return (
       <p className="py-12 text-center text-muted-foreground">Загрузка...</p>
     );
   }
 
   return (
-    <main className="bg-background px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pt-5 md:pb-6">
+    <main className="bg-background px-4 pt-4 pb-6 md:pt-5">
       <div className="mx-auto max-w-6xl space-y-4 md:space-y-5">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <h1 className="text-2xl font-bold md:text-3xl">
@@ -248,6 +384,8 @@ export function CalendarTimeline() {
               variant="outline"
               size="icon"
               aria-label="Предыдущая неделя"
+              onPointerEnter={() => prefetchWeekForDate(addWeeks(day, -1))}
+              onFocus={() => prefetchWeekForDate(addWeeks(day, -1))}
               onClick={() => changeDay(addWeeks(day, -1))}
             >
               <ChevronLeft />
@@ -259,12 +397,16 @@ export function CalendarTimeline() {
               variant="outline"
               size="icon"
               aria-label="Следующая неделя"
+              onPointerEnter={() => prefetchWeekForDate(addWeeks(day, 1))}
+              onFocus={() => prefetchWeekForDate(addWeeks(day, 1))}
               onClick={() => changeDay(addWeeks(day, 1))}
             >
               <ChevronRight />
             </Button>
             <Button
               variant="outline"
+              onPointerEnter={() => prefetchWeekForDate(startOfDay(new Date()))}
+              onFocus={() => prefetchWeekForDate(startOfDay(new Date()))}
               onClick={() => changeDay(startOfDay(new Date()))}
             >
               Сегодня
@@ -272,7 +414,7 @@ export function CalendarTimeline() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card/50 p-3 backdrop-blur md:p-4">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card/85 p-3 md:p-4">
           <div className="relative min-w-0 basis-full md:flex-1 md:basis-auto">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input

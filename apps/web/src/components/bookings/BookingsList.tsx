@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useBookingsPage } from "@/hooks/use-bookings-page";
+import { useHoverPrefetch } from "@/hooks/use-hover-prefetch";
 import { getAvatarUrl } from "@/lib/avatar";
 import {
   type BookingListItem,
@@ -39,6 +40,8 @@ import {
   splitAdminComment,
   unitForms,
 } from "@/lib/bookingPresentation";
+import { BOOKING_LIST_TTL_MS, prefetchBookingDetail } from "@/lib/prefetch";
+import { invalidateBookingCaches, queryCache } from "@/lib/queryCache";
 import {
   formatWarningMessages,
   getErrorMessage,
@@ -148,6 +151,9 @@ function BookingRow({
   booking: BookingListItem;
   showUser: boolean;
 }) {
+  const prefetchHandlers = useHoverPrefetch(() =>
+    prefetchBookingDetail(booking.id),
+  );
   const details = [
     showUser && booking.userName,
     formatBookingPeriod(booking.startTime, booking.endTime),
@@ -171,6 +177,8 @@ function BookingRow({
         <div className="min-w-0 flex-1">
           <Link
             href={`/dashboard/bookings/${booking.id}`}
+            prefetch={false}
+            {...prefetchHandlers}
             className="block truncate text-sm outline-none after:absolute after:inset-0 after:content-['']"
           >
             {booking.reason}
@@ -210,6 +218,9 @@ function PendingRow({
   onApprove: () => void;
   onReject: () => void;
 }) {
+  const prefetchHandlers = useHoverPrefetch(() =>
+    prefetchBookingDetail(booking.id),
+  );
   return (
     <li className="relative flex flex-col gap-3 px-4 py-3 transition-colors focus-within:bg-secondary/50 hover:bg-secondary/50 md:flex-row md:items-center md:gap-4">
       <div className="flex min-w-0 flex-1 items-start gap-3 md:items-center">
@@ -217,6 +228,8 @@ function PendingRow({
         <div className="min-w-0 flex-1">
           <Link
             href={`/dashboard/bookings/${booking.id}`}
+            prefetch={false}
+            {...prefetchHandlers}
             className="block truncate text-sm outline-none after:absolute after:inset-0 after:content-['']"
           >
             {booking.reason}
@@ -279,6 +292,7 @@ function PendingSection({
     setError(null);
     try {
       await bookingApi.approve(booking.id, "", booking.revision);
+      invalidateBookingCaches();
       onChanged();
     } catch (err) {
       setError(getErrorMessage(err, "Не удалось одобрить бронирование"));
@@ -293,6 +307,7 @@ function PendingSection({
     setRejectError(null);
     try {
       await bookingApi.reject(rejecting.id, rejectReason, rejecting.revision);
+      invalidateBookingCaches();
       setRejecting(null);
       onChanged();
     } catch (err) {
@@ -380,32 +395,58 @@ function PendingSection({
   );
 }
 
+const PENDING_BOOKINGS_CACHE_KEY = "booking:pending:all";
+
 function usePendingBookings(enabled: boolean) {
-  const [data, setData] = useState<BookingPage | null>(null);
+  const [data, setData] = useState<BookingPage | null>(() =>
+    enabled
+      ? (queryCache.peek<BookingPage>(PENDING_BOOKINGS_CACHE_KEY)?.data ?? null)
+      : null,
+  );
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!enabled) return;
-    try {
-      setError(null);
-      setData(
-        await bookingApi.get_page("all", {
-          page: 1,
-          search: "",
-          status: "Pending",
-          oldestFirst: true,
-        }),
-      );
-    } catch (err) {
-      setError(getErrorMessage(err, "Не удалось загрузить заявки"));
-    }
-  }, [enabled]);
+  const load = useCallback(
+    async (force = false) => {
+      if (!enabled) return;
+      const cached = !force
+        ? queryCache.peek<BookingPage>(PENDING_BOOKINGS_CACHE_KEY)
+        : null;
+      if (cached) {
+        setData(cached.data);
+        setError(null);
+        if (cached.fresh) return;
+      }
+      try {
+        setError(null);
+        setData(
+          await queryCache.getOrFetch(
+            PENDING_BOOKINGS_CACHE_KEY,
+            () =>
+              bookingApi.get_page("all", {
+                page: 1,
+                search: "",
+                status: "Pending",
+                oldestFirst: true,
+              }),
+            { ttlMs: BOOKING_LIST_TTL_MS, force },
+          ),
+        );
+      } catch (err) {
+        if (!cached) {
+          setError(getErrorMessage(err, "Не удалось загрузить заявки"));
+        }
+      }
+    },
+    [enabled],
+  );
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, [load]);
 
-  return { data, error, reload: load };
+  const reload = useCallback(() => load(true), [load]);
+
+  return { data, error, reload };
 }
 
 export function BookingsList({
@@ -461,7 +502,7 @@ export function BookingsList({
   const SortIcon = sortOrder === "createdDesc" ? ArrowDown : ArrowUp;
 
   return (
-    <div className="bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+    <div className="bg-background px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:pb-6">
       <div className="mx-auto max-w-4xl">
         <div className="mb-4">
           <h1 className="text-xl font-bold sm:text-2xl">

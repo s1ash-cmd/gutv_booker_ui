@@ -8,6 +8,7 @@ import {
   Megaphone,
   MessageSquare,
   Package,
+  User,
   Users,
 } from "lucide-react";
 
@@ -23,6 +24,18 @@ export const MY_BOOKINGS_ITEM = {
   name: "Мои бронирования",
   href: "/dashboard/bookings/my",
   icon: Package,
+};
+
+export const PROFILE_NAV_ITEM = {
+  name: "Профиль",
+  href: "/dashboard/profile",
+  icon: User,
+};
+
+export const FEEDBACK_NAV_ITEM = {
+  name: "Обратная связь",
+  href: "/feedback",
+  icon: MessageSquare,
 };
 
 export const ADMIN_OVERVIEW_ITEM = {

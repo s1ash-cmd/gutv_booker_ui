@@ -191,6 +191,7 @@ function PhotoPicker({
               user.role,
               user.avatarSeed,
               user.avatarUrl,
+              256,
             )}
             alt="Текущий аватар"
           />

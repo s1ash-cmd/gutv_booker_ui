@@ -156,7 +156,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
         const auth = authRef.current;
         if (
           typeof window === "undefined" ||
-          auth.isAuthLoading ||
           !auth.isAuth ||
           !auth.user ||
           !canBookEquipment(auth.user.role)
@@ -173,12 +172,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     store.syncSession();
-    if (isAuthLoading || !isAuth || !user?.id || !canBookEquipment(user?.role))
-      return;
+    if (!isAuth || !user?.id || !canBookEquipment(user?.role)) return;
     void store.refreshCart().catch((error: unknown) => {
       console.error("Ошибка загрузки корзины:", error);
     });
-  }, [store, isAuthLoading, isAuth, user?.id, user?.role]);
+  }, [store, isAuth, user?.id, user?.role]);
 
   useEffect(() => {
     const flush = () => store.flushDraft();

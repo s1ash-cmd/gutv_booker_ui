@@ -23,7 +23,7 @@ export function AdminOnly({
     }
   }, [isLoading, isAdmin, isSignedIn, loginHref, router]);
 
-  if (isLoading) {
+  if (isLoading && !isAdmin) {
     return (
       <output
         className="flex min-h-screen items-center justify-center"

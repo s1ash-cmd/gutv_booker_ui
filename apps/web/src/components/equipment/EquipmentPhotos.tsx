@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { getApiResourceUrl } from "@/lib/api";
+import { getApiImageSrcSet, getApiImageUrl } from "@/lib/api";
 import { equipmentApi } from "@/lib/equipmentApi";
 import { cn } from "@/lib/utils";
 
@@ -80,8 +80,12 @@ export function EquipmentPhotos({
             {/* biome-ignore lint/performance/noImgElement: Stored photos are served by the configured API origin. */}
             <img
               key={selected.id}
-              src={getApiResourceUrl(selected.url)}
+              src={getApiImageUrl(selected.url, 960)}
+              srcSet={getApiImageSrcSet(selected.url, [480, 960], 1600)}
+              sizes="(max-width: 768px) 100vw, 800px"
               alt={`${name} — фото ${selectedIndex + 1}`}
+              decoding="async"
+              fetchPriority="high"
               className="h-full w-full object-contain"
             />
           </div>
@@ -138,9 +142,10 @@ export function EquipmentPhotos({
             >
               {/* biome-ignore lint/performance/noImgElement: API photos do not use Next Image's remote host configuration. */}
               <img
-                src={getApiResourceUrl(photo.url)}
+                src={getApiImageUrl(photo.url, 240)}
                 alt=""
                 loading="lazy"
+                decoding="async"
                 className="h-full w-full object-contain"
               />
             </button>

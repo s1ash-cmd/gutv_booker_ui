@@ -98,43 +98,48 @@ export function InventorySelection({
     : loaded
       ? (result?.options ?? [])
       : [];
+  const selectedIdSet = new Set(selectedItemIds);
+  const optionById = new Map<number, CartEquipmentOption>();
+  for (const option of options) {
+    optionById.set(option.id, option);
+  }
   const query = search.trim().toLocaleLowerCase("ru");
-  const filtered = options.filter((option) =>
-    option.inventoryNumber.toLocaleLowerCase("ru").includes(query),
-  );
+  const filtered = query
+    ? options.filter((option) =>
+        option.inventoryNumber.toLocaleLowerCase("ru").includes(query),
+      )
+    : options;
   const selectable = filtered.filter(
     (option) =>
       !option.archived && option.operable && option.available !== false,
   );
   const allSelected =
     selectable.length > 0 &&
-    selectable.every((option) => selectedItemIds.includes(option.id));
+    selectable.every((option) => selectedIdSet.has(option.id));
   const missingIds =
     loaded && !loadError
-      ? selectedItemIds.filter(
-          (id) => !options.some((option) => option.id === id),
-        )
+      ? selectedItemIds.filter((id) => !optionById.has(id))
       : [];
   const hasArchivedSelected = options.some(
-    (option) => selectedItemIds.includes(option.id) && option.archived,
+    (option) => selectedIdSet.has(option.id) && option.archived,
   );
   const hasConflict =
     missingIds.length > 0 ||
     options.some(
       (option) =>
-        selectedItemIds.includes(option.id) &&
+        selectedIdSet.has(option.id) &&
         (option.archived || !option.operable || option.available === false),
     );
   const knownOptions = isPrefetched
     ? prefetched.options
     : (result?.options ?? []);
+  const knownOptionById =
+    knownOptions === options
+      ? optionById
+      : new Map(knownOptions.map((option) => [option.id, option]));
   const selectedLabels = selectedItemIds
     .slice(0, 2)
-    .map(
-      (id) =>
-        knownOptions.find((option) => option.id === id)?.inventoryNumber ??
-        null,
-    );
+    .map((id) => knownOptionById.get(id)?.inventoryNumber ?? null);
   const summary = selectedLabels.some((label) => label === null)
     ? `Выбрано номеров: ${selectedItemIds.length}`
     : selectedLabels.join(", ") +
@@ -172,7 +177,7 @@ export function InventorySelection({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2 text-xs">
         <button
           type="button"
-          className="font-medium text-primary hover:underline disabled:pointer-events-none disabled:opacity-40"
+          className="font-medium text-primary-text hover:underline disabled:pointer-events-none disabled:opacity-40"
           disabled={
             disabled ||
             !loaded ||
@@ -231,7 +236,7 @@ export function InventorySelection({
               Выберите экземпляры оборудования
             </legend>
             {filtered.map((option) => {
-              const checked = selectedItemIds.includes(option.id);
+              const checked = selectedIdSet.has(option.id);
               const unavailable =
                 Boolean(option.archived) ||
                 !option.operable ||
@@ -320,7 +325,7 @@ export function InventorySelection({
           <button
             type="button"
             disabled={disabled}
-            className="text-xs font-medium text-primary hover:underline disabled:opacity-40"
+            className="text-xs font-medium text-primary-text hover:underline disabled:opacity-40"
             onClick={() => void confirm()}
           >
             {selectedItemIds.length === 0 && onConfirmEmpty
@@ -343,7 +348,7 @@ export function InventorySelection({
   const chipLabels =
     loaded && !loadError
       ? selectedItemIds.map((id) => {
-          const option = options.find((item) => item.id === id);
+          const option = optionById.get(id);
           return {
             id,
             label: option?.inventoryNumber ?? `ID ${id}`,

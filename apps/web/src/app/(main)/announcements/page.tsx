@@ -26,8 +26,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { type Announcement, announcementApi } from "@/lib/announcementApi";
-import { getApiResourceUrl } from "@/lib/api";
+import {
+  getApiImageSrcSet,
+  getApiImageUrl,
+  getApiResourceUrl,
+} from "@/lib/api";
 import { formatStudioDateTime } from "@/lib/dateFormat";
+import { queryCache } from "@/lib/queryCache";
 import { randomId } from "@/lib/utils";
 
 const PhotoPicker = dynamic(
@@ -69,38 +74,54 @@ export default function AnnouncementsPage() {
   const generation = useRef(0);
 
   useEffect(() => {
-    // revision explicitly requests a fresh first page.
-    void revision;
     const current = ++generation.current;
-    if (authLoading || !isAuth) return;
+    if (!isAuth) return;
     let cancelled = false;
     let newestId = 0;
-    setLoading(true);
+    const cacheKey = "announcements:first";
+    const cached =
+      revision === 0 ? queryCache.peek<Announcement[]>(cacheKey) : null;
+    if (cached) {
+      newestId = cached.data[0]?.id ?? 0;
+      setItems(cached.data.slice(0, 20));
+      setHasMore(cached.data.length > 20);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError("");
     setHasNew(false);
-    void announcementApi.list().then(
-      (data) => {
-        if (cancelled) return;
-        newestId = data[0]?.id ?? 0;
-        setItems(data.slice(0, 20));
-        setHasMore(data.length > 20);
-        setLoading(false);
-      },
-      (err: unknown) => {
-        if (cancelled) return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Не удалось загрузить объявления",
-        );
-        setLoading(false);
-      },
-    );
+    if (!cached?.fresh) {
+      void announcementApi.list().then(
+        (data) => {
+          if (cancelled) return;
+          queryCache.set(cacheKey, data, 30_000);
+          newestId = data[0]?.id ?? 0;
+          setItems(data.slice(0, 20));
+          setHasMore(data.length > 20);
+          setLoading(false);
+        },
+        (err: unknown) => {
+          if (cancelled) return;
+          if (!cached) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : "Не удалось загрузить объявления",
+            );
+          }
+          setLoading(false);
+        },
+      );
+    }
     const timer = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       void announcementApi.list().then(
         (data) => {
-          if (!cancelled && (data[0]?.id ?? 0) > newestId) setHasNew(true);
+          if (!cancelled) {
+            queryCache.set(cacheKey, data, 30_000);
+            if ((data[0]?.id ?? 0) > newestId) setHasNew(true);
+          }
         },
         () => {},
       );
@@ -110,7 +131,7 @@ export default function AnnouncementsPage() {
       if (generation.current === current) generation.current++;
       window.clearInterval(timer);
     };
-  }, [authLoading, isAuth, revision]);
+  }, [isAuth, revision]);
 
   async function loadMore() {
     if (loadingMore || !items.length) return;
@@ -187,6 +208,7 @@ export default function AnnouncementsPage() {
       setSuccess(
         "Объявление опубликовано. Рассылка в Telegram поставлена в очередь.",
       );
+      queryCache.invalidate("announcements:");
       setRevision((value) => value + 1);
     } catch (err) {
       setPublishError(
@@ -216,6 +238,7 @@ export default function AnnouncementsPage() {
       setSuccess(
         "Объявление удалено. Неотправленные сообщения в Telegram отменены.",
       );
+      queryCache.invalidate("announcements:");
       setRevision((value) => value + 1);
     } catch (err) {
       setDeleteError(
@@ -226,7 +249,7 @@ export default function AnnouncementsPage() {
     }
   }
 
-  if (authLoading)
+  if (authLoading && !isAuth)
     return (
       <div className="p-8 text-center text-muted-foreground">Загрузка…</div>
     );
@@ -268,7 +291,7 @@ export default function AnnouncementsPage() {
             Войдите, чтобы читать объявления студии.
           </p>
           <Button asChild>
-            <Link href="/login">Войти</Link>
+            <Link href="/login?next=%2Fannouncements">Войти</Link>
           </Button>
         </div>
       ) : (
@@ -495,6 +518,12 @@ export default function AnnouncementsPage() {
                     <div className="mt-4">
                       <AnnouncementPhoto
                         src={getApiResourceUrl(item.photoUrl)}
+                        previewSrc={getApiImageUrl(item.photoUrl, 960)}
+                        srcSet={getApiImageSrcSet(
+                          item.photoUrl,
+                          [480, 960],
+                          1600,
+                        )}
                         title={item.title}
                       />
                     </div>
@@ -575,7 +604,17 @@ export default function AnnouncementsPage() {
   );
 }
 
-function AnnouncementPhoto({ src, title }: { src: string; title: string }) {
+function AnnouncementPhoto({
+  src,
+  previewSrc,
+  srcSet,
+  title,
+}: {
+  src: string;
+  previewSrc?: string;
+  srcSet?: string;
+  title: string;
+}) {
   return (
     <a
       href={src}
@@ -586,9 +625,12 @@ function AnnouncementPhoto({ src, title }: { src: string; title: string }) {
     >
       {/* biome-ignore lint/performance/noImgElement: Photos use API URLs and local blob previews, like equipment photos. */}
       <img
-        src={src}
+        src={previewSrc ?? src}
+        srcSet={srcSet}
+        sizes={srcSet ? "(max-width: 768px) 100vw, 768px" : undefined}
         alt={title}
         loading="lazy"
+        decoding="async"
         className="max-h-[32rem] w-auto max-w-full rounded-lg object-contain"
       />
     </a>

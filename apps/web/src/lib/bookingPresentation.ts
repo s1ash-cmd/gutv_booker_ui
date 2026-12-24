@@ -1,8 +1,22 @@
 import {
   formatStudioDateKey,
+  formatStudioTime,
   formatStudioYear,
   STUDIO_TIME_ZONE,
 } from "@/lib/dateFormat";
+
+const studioShortDayFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: STUDIO_TIME_ZONE,
+  day: "numeric",
+  month: "short",
+});
+
+const studioShortDayWithYearFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: STUDIO_TIME_ZONE,
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 
 export const bookingStatusNames: Record<string, string> = {
   Pending: "Ожидает",
@@ -22,22 +36,13 @@ export function formatBookingPeriod(startValue: string, endValue: string) {
   const start = new Date(startValue);
   const end = new Date(endValue);
   const currentYear = formatStudioYear(new Date());
-  const day = (date: Date) =>
-    date.toLocaleDateString("ru-RU", {
-      timeZone: STUDIO_TIME_ZONE,
-      day: "numeric",
-      month: "short",
-      ...(formatStudioYear(date) !== currentYear && { year: "numeric" }),
-    });
-  const time = (date: Date) =>
-    date.toLocaleTimeString("ru-RU", {
-      timeZone: STUDIO_TIME_ZONE,
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+  const formatDay = (date: Date) =>
+    formatStudioYear(date) !== currentYear
+      ? studioShortDayWithYearFormatter.format(date)
+      : studioShortDayFormatter.format(date);
   return formatStudioDateKey(start) === formatStudioDateKey(end)
-    ? `${day(start)}, ${time(start)} – ${time(end)} МСК`
-    : `${day(start)}, ${time(start)} – ${day(end)}, ${time(end)} МСК`;
+    ? `${formatDay(start)}, ${formatStudioTime(start)} – ${formatStudioTime(end)} МСК`
+    : `${formatDay(start)}, ${formatStudioTime(start)} – ${formatDay(end)}, ${formatStudioTime(end)} МСК`;
 }
 
 const pluralRules = new Intl.PluralRules("ru");

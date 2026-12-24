@@ -81,17 +81,32 @@ export function ProfileLinkRow({
   label,
   value,
   meta,
+  prefetch,
+  onPointerEnter,
+  onPointerLeave,
+  onFocus,
+  onTouchStart,
 }: {
   href: string;
   icon?: ReactNode;
   label: ReactNode;
   value?: ReactNode;
   meta?: ReactNode;
+  prefetch?: boolean;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
+  onFocus?: () => void;
+  onTouchStart?: () => void;
 }) {
   return (
     <li>
       <Link
         href={href}
+        prefetch={prefetch}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+        onFocus={onFocus}
+        onTouchStart={onTouchStart}
         className="flex min-h-14 items-center gap-3 px-4 py-2 transition-colors hover:bg-secondary/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       >
         <RowBody icon={icon} label={label} value={value} />

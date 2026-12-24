@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -245,7 +246,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await authApi.logout();
       // Another tab signed in again meanwhile; that login stays.
@@ -259,19 +260,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         error instanceof Error ? error.message : "Не удалось завершить сессию",
       );
     }
-  };
+  }, [setUser]);
+
+  const contextValue = useMemo<AuthContextType>(
+    () => ({
+      user: state.user,
+      isAuth: !!state.user,
+      isLoading: state.isLoading,
+      logout,
+      setUser,
+    }),
+    [state.user, state.isLoading, logout, setUser],
+  );
 
   return (
-    <AuthContext.Provider
-      key={state.subtreeKey}
-      value={{
-        user: state.user,
-        isAuth: !!state.user,
-        isLoading: state.isLoading,
-        logout,
-        setUser,
-      }}
-    >
+    <AuthContext.Provider key={state.subtreeKey} value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

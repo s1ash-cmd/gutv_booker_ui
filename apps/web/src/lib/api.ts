@@ -21,6 +21,32 @@ export function getApiResourceUrl(path: string): string {
   return new URL(path, graphqlUrl).href;
 }
 
+export function getApiImageUrl(path: string, width?: number): string {
+  if (path.startsWith("blob:") || path.startsWith("data:")) {
+    return path;
+  }
+  const url = new URL(path, graphqlUrl);
+  if (width && width > 0) {
+    url.searchParams.set("w", String(width));
+  }
+  return url.href;
+}
+
+export function getApiImageSrcSet(
+  path: string,
+  widths: readonly number[],
+  fullWidth?: number,
+): string {
+  if (path.startsWith("blob:") || path.startsWith("data:")) {
+    return "";
+  }
+  const entries = widths.map((w) => `${getApiImageUrl(path, w)} ${w}w`);
+  if (fullWidth && fullWidth > 0) {
+    entries.push(`${getApiResourceUrl(path)} ${fullWidth}w`);
+  }
+  return entries.join(", ");
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,

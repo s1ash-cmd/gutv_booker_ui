@@ -18,6 +18,7 @@ import {
   type PasswordResetStatus,
   type PasswordResetTicket,
 } from "@/lib/authApi";
+import { formatStudioTime } from "@/lib/dateFormat";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 
 export function PasswordResetDialog({
@@ -135,11 +136,8 @@ export function PasswordResetDialog({
             </div>
             <p className="text-sm text-muted-foreground">
               Не закрывайте окно и не обновляйте страницу. До{" "}
-              {new Date(ticket.expiresAt).toLocaleTimeString("ru-RU", {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}{" "}
-              здесь можно будет задать новый пароль.
+              {formatStudioTime(ticket.expiresAt)} МСК здесь можно будет задать
+              новый пароль.
             </p>
           </div>
         ) : status === "APPROVED" ? (

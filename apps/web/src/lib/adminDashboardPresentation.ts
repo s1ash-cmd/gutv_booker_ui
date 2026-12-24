@@ -81,13 +81,15 @@ export function formatOverdueDuration(
     : `Просрочено на ${days} д`;
 }
 
+const dashboardHeaderDayFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: STUDIO_TIME_ZONE,
+  day: "numeric",
+  month: "long",
+});
+
 export function formatDashboardHeaderDate(referenceIso: string): string {
   const date = new Date(referenceIso);
   if (Number.isNaN(date.getTime())) return "";
-  const day = date.toLocaleDateString("ru-RU", {
-    timeZone: STUDIO_TIME_ZONE,
-    day: "numeric",
-    month: "long",
-  });
+  const day = dashboardHeaderDayFormatter.format(date);
   return `${day} · обновлено в ${formatStudioTime(date)} МСК`;
 }

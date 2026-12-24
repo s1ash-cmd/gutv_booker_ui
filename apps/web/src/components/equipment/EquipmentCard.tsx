@@ -10,7 +10,7 @@ import {
 } from "@/app/models/equipment/equipment";
 import { categoryIcons } from "@/components/equipment/categoryIcons";
 import { Button } from "@/components/ui/button";
-import { getApiResourceUrl } from "@/lib/api";
+import { getApiImageSrcSet, getApiImageUrl } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export const accessOptions: Record<
@@ -76,6 +76,7 @@ export function EquipmentCard({
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-border/60 bg-card transition-colors hover:border-border">
       <Link
         href={`/equipment/${model.id}`}
+        prefetch={false}
         className="flex flex-1 flex-col outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <div
@@ -89,9 +90,12 @@ export function EquipmentCard({
           {photo ? (
             // biome-ignore lint/performance/noImgElement: API photos do not use Next Image's remote host configuration.
             <img
-              src={getApiResourceUrl(photo.url)}
+              src={getApiImageUrl(photo.url, 480)}
+              srcSet={getApiImageSrcSet(photo.url, [480, 960])}
+              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
               alt={model.name}
               loading="lazy"
+              decoding="async"
               className="absolute inset-0 size-full object-cover transition-transform duration-500 group-hover:scale-105"
             />
           ) : (
@@ -103,7 +107,7 @@ export function EquipmentCard({
           )}
 
           <span
-            className="absolute top-2 left-2 inline-flex items-center gap-1.5 rounded-full bg-background/75 p-1.5 text-[11px] backdrop-blur sm:px-2 sm:py-0.5"
+            className="absolute top-2 left-2 inline-flex items-center gap-1.5 rounded-full bg-background/85 p-1.5 text-[11px] sm:px-2 sm:py-0.5"
             title={access.label}
           >
             <span

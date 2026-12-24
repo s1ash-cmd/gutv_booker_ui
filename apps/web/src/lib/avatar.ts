@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { getApiResourceUrl } from "./api";
+import { getApiImageUrl, getApiResourceUrl } from "./api";
 
 const roleColors: Record<string, { background: string; glow: string }> = {
   User: { background: "d1ecf1", glow: "#38bdf8" },
@@ -21,11 +21,16 @@ export const getAvatarUrl = (
   role?: string,
   avatarSeed?: string | null,
   avatarUrl?: string | null,
+  size: 128 | 256 | 512 = 128,
 ) => {
-  if (avatarUrl) return getApiResourceUrl(avatarUrl);
+  if (avatarUrl) {
+    return size === 512
+      ? getApiResourceUrl(avatarUrl)
+      : getApiImageUrl(avatarUrl, size);
+  }
   const params = new URLSearchParams({
     seed: avatarSeed || `${login}GUtv 52`,
-    size: "128",
+    size: String(size),
     backgroundColor: (roleColors[role ?? ""] ?? roleColors.User).background,
   });
   return `https://api.dicebear.com/9.x/bottts-neutral/svg?${params}`;

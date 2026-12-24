@@ -50,6 +50,7 @@ export function ProfileHeader({
             user.role,
             user.avatarSeed,
             user.avatarUrl,
+            256,
           )}
           alt={user.name}
         />

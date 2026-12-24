@@ -1,12 +1,12 @@
 "use client";
 
-import { format } from "date-fns";
-import { ru } from "date-fns/locale";
 import {
   ArrowLeft,
   Calendar as CalendarIcon,
+  Check,
   CircleCheck,
   CircleX,
+  Clock,
   Edit3,
   Hash,
   PackagePlus,
@@ -16,29 +16,31 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkBreaks from "remark-breaks";
-import remarkGfm from "remark-gfm";
 import {
   type EqItemResponseDto,
   EquipmentAccess,
 } from "@/app/models/equipment/equipment";
 import { ErrorMessage } from "@/components/ErrorMessage";
-import { EquipmentDetailDialogs } from "@/components/equipment/EquipmentDetailDialogs";
 import { EquipmentPhotos } from "@/components/equipment/EquipmentPhotos";
-import { EquipmentUsageHistory } from "@/components/equipment/EquipmentUsageHistory";
-import { InventoryPickerDialog } from "@/components/equipment/InventoryPickerDialog";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCart } from "@/contexts/CartContext";
 import { useEquipmentBooking } from "@/hooks/use-equipment-booking";
 import {
   useEquipmentAvailability,
   useEquipmentDetails,
 } from "@/hooks/use-equipment-details";
 import { backLabelFor, goBack, readFrom } from "@/lib/backLink";
+import {
+  formatBookingDuration,
+  formatBookingPeriodSummary,
+  parseBookingInterval,
+} from "@/lib/bookingPeriod";
 import { pluralize } from "@/lib/bookingPresentation";
 import { equipmentApi } from "@/lib/equipmentApi";
 import {
@@ -46,25 +48,69 @@ import {
   equipmentCategoryNames as categoryNames,
 } from "@/lib/equipmentPresentation";
 import { getEquipmentRecommendations } from "@/lib/equipmentRecommendations";
+import { canBookEquipment } from "@/lib/roles";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn, randomId } from "@/lib/utils";
 
-const equipmentMarkdownComponents: Components = {
-  img: ({ alt, ...props }) => (
-    // biome-ignore lint/performance/noImgElement: Markdown images can use arbitrary remote hosts that Next Image cannot preconfigure.
-    <img
-      {...props}
-      alt={alt ?? ""}
-      className="my-4 h-auto max-w-full rounded-md"
-      loading="lazy"
-    />
-  ),
-  table: ({ children }) => (
-    <div className="my-4 max-w-full overflow-x-auto">
-      <table className="w-full border-collapse">{children}</table>
-    </div>
-  ),
-};
+const EquipmentMarkdown = dynamic(
+  () =>
+    import("@/components/equipment/EquipmentMarkdown").then(
+      (mod) => mod.EquipmentMarkdown,
+    ),
+  { ssr: false },
+);
+
+const EquipmentDetailDialogs = dynamic(
+  () =>
+    import("@/components/equipment/EquipmentDetailDialogs").then(
+      (mod) => mod.EquipmentDetailDialogs,
+    ),
+  { ssr: false },
+);
+
+const EquipmentUsageHistory = dynamic(
+  () =>
+    import("@/components/equipment/EquipmentUsageHistory").then(
+      (mod) => mod.EquipmentUsageHistory,
+    ),
+  { ssr: false },
+);
+
+const InventoryPickerDialog = dynamic(
+  () =>
+    import("@/components/equipment/InventoryPickerDialog").then(
+      (mod) => mod.InventoryPickerDialog,
+    ),
+  { ssr: false },
+);
+
+const MARKDOWN_SYNTAX_RE =
+  /[*_`[\]#>|~\\]|(?:^|\n)\s*(?:[-+]|\d+\.)\s|(?:^|\n)\s*(?:[-=]{3,})\s*(?:\n|$)|https?:\/\/|www\.|\S+@\S+\.\S+|&(?:[a-z]+|#\d+|#x[0-9a-f]+);/i;
+
+function hasMarkdownSyntax(text: string): boolean {
+  return MARKDOWN_SYNTAX_RE.test(text);
+}
+
+function PlainDescription({ content }: { content: string }) {
+  const paragraphs = content
+    .replace(/\r\n/g, "\n")
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
+
+  return (
+    <>
+      {paragraphs.map((paragraph, index) => (
+        <p
+          key={`${index}-${paragraph.slice(0, 24)}`}
+          className="whitespace-pre-line"
+        >
+          {paragraph}
+        </p>
+      ))}
+    </>
+  );
+}
 
 function getInventorySequence(inventoryNumber: string) {
   const parts = inventoryNumber.split("-");
@@ -115,7 +161,9 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
   const from = readFrom(useSearchParams().get("from"));
 
   const { user } = useAuth();
+  const { cartDraft, updateCartDraft, draftConflict } = useCart();
   const isAdmin = user?.role === "Admin";
+  const canUseBooking = canBookEquipment(user?.role);
 
   const {
     model,
@@ -143,13 +191,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
   const [editAttributes, setEditAttributes] = useState<EditableAttribute[]>([]);
 
   const {
-    date,
-    setDate,
-    appliedDate,
-    startTime,
-    setStartTime,
-    endTime,
-    setEndTime,
+    appliedPeriod,
     rangeLoading,
     rangeError,
     setRangeError,
@@ -157,11 +199,58 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
     setRangeAvailableItems,
     showDatePicker,
     setShowDatePicker,
-    handleConfirmDates,
+    checkPeriod,
     handleClearRange,
   } = useEquipmentAvailability(modelId);
 
   const [togglingItemId, setTogglingItemId] = useState<number | null>(null);
+  const userClearedRangeRef = useRef(false);
+  const autoCheckedKeyRef = useRef<string | null>(null);
+
+  const cartPeriod = useMemo(
+    () => ({
+      startTime: cartDraft.startTime,
+      endTime: cartDraft.endTime,
+    }),
+    [cartDraft.startTime, cartDraft.endTime],
+  );
+  const hasValidCartPeriod = Boolean(parseBookingInterval(cartPeriod));
+
+  useEffect(() => {
+    if (
+      !canUseBooking ||
+      !hasValidCartPeriod ||
+      userClearedRangeRef.current ||
+      appliedPeriod !== null
+    ) {
+      return;
+    }
+    const key = `${modelId}|${cartPeriod.startTime}|${cartPeriod.endTime}`;
+    if (autoCheckedKeyRef.current === key) return;
+    autoCheckedKeyRef.current = key;
+    void checkPeriod(cartPeriod, { closeDialog: false });
+  }, [
+    canUseBooking,
+    hasValidCartPeriod,
+    appliedPeriod,
+    modelId,
+    cartPeriod,
+    checkPeriod,
+  ]);
+
+  const pickerPeriod =
+    appliedPeriod ??
+    (hasValidCartPeriod ? cartPeriod : { startTime: "", endTime: "" });
+  const appliedInterval = appliedPeriod
+    ? parseBookingInterval(appliedPeriod)
+    : null;
+  const appliedDuration = appliedInterval
+    ? formatBookingDuration(appliedInterval.startMs, appliedInterval.endMs)
+    : null;
+  const matchesCartPeriod =
+    Boolean(appliedPeriod) &&
+    appliedPeriod?.startTime === cartPeriod.startTime &&
+    appliedPeriod?.endTime === cartPeriod.endTime;
 
   const isRangeMode = rangeAvailableItems !== null;
 
@@ -401,13 +490,13 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
   };
 
   const formatDateRange = () => {
-    if (!appliedDate?.from || !appliedDate?.to) return "Выберите период";
-    return `${format(appliedDate.from, "d MMM", { locale: ru })} → ${format(appliedDate.to, "d MMM", { locale: ru })}`;
+    if (!appliedPeriod) return "Выберите период";
+    return formatBookingPeriodSummary(appliedPeriod) ?? "Выберите период";
   };
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+      <main className="min-h-screen bg-background px-4 py-6">
         <div className="max-w-7xl mx-auto flex items-center justify-center h-96">
           <p className="text-muted-foreground">Загрузка...</p>
         </div>
@@ -417,7 +506,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
 
   if (error || !model) {
     return (
-      <main className="min-h-screen bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+      <main className="min-h-screen bg-background px-4 py-6">
         <div className="max-w-7xl mx-auto">
           <ErrorMessage message={error || "Оборудование не найдено"} />
           <div className="flex justify-center mt-4">
@@ -432,7 +521,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
   }
 
   return (
-    <main className="min-h-screen bg-background px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
+    <main className="min-h-screen bg-background px-4 py-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6">
       <div className="max-w-7xl mx-auto">
         <Button
           variant="ghost"
@@ -448,7 +537,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
             {adminError && <ErrorMessage message={adminError} />}
 
             <div className="bg-card border border-border rounded-xl p-6">
-              <span className="inline-flex items-center gap-1.5 bg-primary/10 text-primary px-2.5 py-1 rounded-md text-xs font-semibold mb-3">
+              <span className="inline-flex items-center gap-1.5 bg-primary/10 text-primary-text px-2.5 py-1 rounded-md text-xs font-semibold mb-3">
                 {categoryNames[model.category]}
               </span>
               <h1 className="text-3xl font-bold text-foreground">
@@ -462,21 +551,19 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                 isAdmin={false}
               />
               {model.description && (
-                <div className="mt-5 break-words text-muted-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4 [&_blockquote]:my-4 [&_blockquote]:border-l-4 [&_blockquote]:border-border [&_blockquote]:pl-4 [&_blockquote]:italic [&_code]:rounded [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_h1]:my-4 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:my-4 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:my-3 [&_h3]:text-lg [&_h3]:font-semibold [&_hr]:my-5 [&_li]:my-1 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-3 [&_pre]:my-4 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-4 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-4 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:p-2 [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:p-2 [&_th]:text-left [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6">
-                  <ReactMarkdown
-                    components={equipmentMarkdownComponents}
-                    remarkPlugins={[remarkGfm, remarkBreaks]}
-                    skipHtml
-                  >
-                    {model.description}
-                  </ReactMarkdown>
+                <div className="mt-5 break-words text-muted-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_a]:text-primary-text [&_a]:underline [&_a]:underline-offset-4 [&_blockquote]:my-4 [&_blockquote]:border-l-4 [&_blockquote]:border-border [&_blockquote]:pl-4 [&_blockquote]:italic [&_code]:rounded [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_h1]:my-4 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:my-4 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:my-3 [&_h3]:text-lg [&_h3]:font-semibold [&_hr]:my-5 [&_li]:my-1 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-3 [&_pre]:my-4 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-4 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-4 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:p-2 [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:p-2 [&_th]:text-left [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6">
+                  {hasMarkdownSyntax(model.description) ? (
+                    <EquipmentMarkdown content={model.description} />
+                  ) : (
+                    <PlainDescription content={model.description} />
+                  )}
                 </div>
               )}
             </div>
 
             <div className="bg-card border border-border rounded-xl p-6">
               <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-                <CalendarIcon className="w-5 h-5 text-primary" />
+                <CalendarIcon className="w-5 h-5 text-primary-text" />
                 Проверка доступности
               </h2>
 
@@ -484,28 +571,37 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                 <button
                   type="button"
                   onClick={() => setShowDatePicker(true)}
-                  className="w-full flex items-center px-5 py-4 pr-16 bg-gradient-to-r from-primary/10 to-primary/5 hover:from-primary/15 hover:to-primary/10 border border-primary/20 rounded-xl transition-all cursor-pointer"
+                  className="w-full flex items-center px-4 sm:px-5 py-4 pr-14 bg-gradient-to-r from-primary/10 to-primary/5 hover:from-primary/15 hover:to-primary/10 border border-primary/20 rounded-xl transition-all cursor-pointer"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center group-hover:scale-110 transition-transform">
-                      <CalendarIcon className="w-5 h-5 text-primary" />
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="w-10 h-10 shrink-0 rounded-lg bg-primary/20 flex items-center justify-center group-hover:scale-110 transition-transform">
+                      <CalendarIcon className="w-5 h-5 text-primary-text" />
                     </div>
-                    <div className="text-left">
-                      <div className="text-xs text-muted-foreground font-medium">
-                        Выбранный период
+                    <div className="min-w-0 text-left">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground font-medium">
+                        <span>Выбранный период</span>
+                        {appliedDuration && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-background/80 px-2 py-0.5 text-[11px] font-medium text-foreground">
+                            <Clock className="size-3" aria-hidden="true" />
+                            {appliedDuration}
+                          </span>
+                        )}
                       </div>
-                      <div className="text-sm font-semibold">
-                        {formatDateRange()}
+                      <div className="text-sm font-semibold break-words">
+                        {rangeLoading
+                          ? "Проверяем наличие…"
+                          : formatDateRange()}
                       </div>
                     </div>
                   </div>
                 </button>
-                {(date || isRangeMode) && (
+                {(appliedPeriod || isRangeMode) && (
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={(e) => {
                       e.stopPropagation();
+                      userClearedRangeRef.current = true;
                       handleClearRange();
                     }}
                     className="absolute right-3 top-1/2 -translate-y-1/2 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 transition-opacity"
@@ -518,13 +614,13 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
 
               {rangeError && (
                 <p className="text-xs text-destructive mt-3 flex items-center gap-2">
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4 shrink-0" />
                   {rangeError}
                 </p>
               )}
 
               {isRangeMode && (
-                <div className="mt-4 px-4 py-3 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 rounded-lg">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 rounded-lg">
                   <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
                     Найдено:{" "}
                     {pluralize(availableInRangeCount, {
@@ -534,6 +630,28 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                     })}{" "}
                     в выбранный период
                   </p>
+                  {canUseBooking &&
+                    appliedPeriod &&
+                    !draftConflict &&
+                    (matchesCartPeriod ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                        <Check className="size-3.5" aria-hidden="true" />
+                        Совпадает с корзиной
+                      </span>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 bg-background/80 text-xs"
+                        onClick={() => {
+                          updateCartDraft(appliedPeriod);
+                          toast.success("Даты применены к корзине");
+                        }}
+                      >
+                        Применить к корзине
+                      </Button>
+                    ))}
                 </div>
               )}
             </div>
@@ -639,8 +757,8 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                                 className={cn(
                                   "h-8 w-8 p-0 transition-colors",
                                   isOperable
-                                    ? "text-red-600 hover:text-red-700 hover:bg-green-100 dark:hover:bg-red-900/30"
-                                    : "text-green-600 hover:text-green-700 hover:bg-red-100 dark:hover:bg-green-900/30",
+                                    ? "text-red-600 hover:text-red-700 hover:bg-red-100 dark:hover:bg-red-900/30"
+                                    : "text-green-600 hover:text-green-700 hover:bg-green-100 dark:hover:bg-green-900/30",
                                 )}
                                 title={
                                   isOperable
@@ -787,7 +905,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
             {recommendations.length > 0 && (
               <div className="bg-card border border-border rounded-xl p-5">
                 <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-                  <PackagePlus className="h-4 w-4 text-primary" />
+                  <PackagePlus className="h-4 w-4 text-primary-text" />
                   Можно взять вместе
                 </h3>
 
@@ -797,12 +915,10 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                       key={recommended.id}
                       className="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
                     >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          router.push(`/equipment/${recommended.id}`)
-                        }
-                        className="min-w-0 flex-1 text-left"
+                      <Link
+                        href={`/equipment/${recommended.id}`}
+                        prefetch={false}
+                        className="min-w-0 flex-1 text-left hover:text-primary-text transition-colors"
                       >
                         <div className="truncate text-sm font-medium">
                           {recommended.name}
@@ -810,7 +926,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                         <div className="mt-0.5 text-xs text-muted-foreground">
                           {categoryNames[recommended.category]}
                         </div>
-                      </button>
+                      </Link>
 
                       <Button
                         type="button"
@@ -909,6 +1025,38 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
         </div>
       </div>
 
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-background/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
+        <div className="mx-auto flex max-w-7xl items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold">{model.name}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {isRangeMode
+                ? `Свободно: ${availableInRangeCount} из ${items.length}`
+                : `Исправно: ${availableNowCount} из ${items.length}`}
+            </p>
+          </div>
+          <Button
+            className={cn(
+              "shrink-0",
+              booking.isRemoval(model.id, items.length) &&
+                "text-destructive hover:bg-destructive/10 hover:text-destructive",
+            )}
+            variant={
+              booking.isRemoval(model.id, items.length) ? "outline" : "default"
+            }
+            onClick={() => void booking.select(model, items.length)}
+            disabled={booking.isBusy}
+          >
+            {booking.isRemoval(model.id, items.length) ? (
+              <Trash2 className="mr-1.5 size-4" aria-hidden="true" />
+            ) : (
+              <ShoppingCart className="mr-1.5 size-4" aria-hidden="true" />
+            )}
+            {booking.getLabel(model.id, items.length)}
+          </Button>
+        </div>
+      </div>
+
       {booking.pickerModel && (
         <InventoryPickerDialog
           key={booking.pickerModel.id}
@@ -917,52 +1065,60 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
         />
       )}
 
-      <EquipmentDetailDialogs
-        model={model}
-        isAdmin={isAdmin}
-        showDatePicker={showDatePicker}
-        setShowDatePicker={setShowDatePicker}
-        date={date}
-        setDate={setDate}
-        startTime={startTime}
-        setStartTime={setStartTime}
-        endTime={endTime}
-        setEndTime={setEndTime}
-        rangeLoading={rangeLoading}
-        rangeError={rangeError}
-        setRangeError={setRangeError}
-        onConfirmDates={() => void handleConfirmDates()}
-        showEditDialog={showEditDialog}
-        setShowEditDialog={setShowEditDialog}
-        editName={editName}
-        setEditName={setEditName}
-        editDescription={editDescription}
-        setEditDescription={setEditDescription}
-        editAttributes={editAttributes}
-        onAddEditAttribute={addEditAttribute}
-        onRemoveEditAttribute={removeEditAttribute}
-        onUpdateEditAttribute={updateEditAttribute}
-        onUpdateModelProperties={(event) =>
-          void handleUpdateModelProperties(event)
-        }
-        onPhotosChange={(update) => {
-          setModel((current) =>
-            current
-              ? { ...current, photos: update(current.photos ?? []) }
-              : current,
-          );
-        }}
-        editingModel={editingModel}
-        adminError={adminError}
-        showDeleteModelDialog={showDeleteModelDialog}
-        setShowDeleteModelDialog={setShowDeleteModelDialog}
-        deletingModel={deletingModel}
-        onDeleteModel={() => void handleDeleteModel()}
-        itemPendingDelete={itemPendingDelete}
-        setItemPendingDelete={setItemPendingDelete}
-        deletingItemId={deletingItemId}
-        onDeleteItem={() => void handleDeleteItem()}
-      />
+      {(showDatePicker ||
+        showEditDialog ||
+        showDeleteModelDialog ||
+        itemPendingDelete !== null) && (
+        <EquipmentDetailDialogs
+          model={model}
+          isAdmin={isAdmin}
+          showDatePicker={showDatePicker}
+          setShowDatePicker={setShowDatePicker}
+          period={pickerPeriod}
+          rangeLoading={rangeLoading}
+          rangeError={rangeError}
+          setRangeError={setRangeError}
+          onConfirmPeriod={async (next) => {
+            userClearedRangeRef.current = false;
+            await checkPeriod(next);
+          }}
+          onClearPeriod={() => {
+            userClearedRangeRef.current = true;
+            handleClearRange();
+          }}
+          showShortNoticeWarning={canUseBooking}
+          showEditDialog={showEditDialog}
+          setShowEditDialog={setShowEditDialog}
+          editName={editName}
+          setEditName={setEditName}
+          editDescription={editDescription}
+          setEditDescription={setEditDescription}
+          editAttributes={editAttributes}
+          onAddEditAttribute={addEditAttribute}
+          onRemoveEditAttribute={removeEditAttribute}
+          onUpdateEditAttribute={updateEditAttribute}
+          onUpdateModelProperties={(event) =>
+            void handleUpdateModelProperties(event)
+          }
+          onPhotosChange={(update) => {
+            setModel((current) =>
+              current
+                ? { ...current, photos: update(current.photos ?? []) }
+                : current,
+            );
+          }}
+          editingModel={editingModel}
+          adminError={adminError}
+          showDeleteModelDialog={showDeleteModelDialog}
+          setShowDeleteModelDialog={setShowDeleteModelDialog}
+          deletingModel={deletingModel}
+          onDeleteModel={() => void handleDeleteModel()}
+          itemPendingDelete={itemPendingDelete}
+          setItemPendingDelete={setItemPendingDelete}
+          deletingItemId={deletingItemId}
+          onDeleteItem={() => void handleDeleteItem()}
+        />
+      )}
     </main>
   );
 }

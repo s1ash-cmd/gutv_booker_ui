@@ -1,18 +1,13 @@
 "use client";
 
-import {
-  LogOut,
-  Moon,
-  Package,
-  ShoppingCart,
-  SquareTerminal,
-  Sun,
-} from "lucide-react";
+import { Moon, Pencil, ShoppingCart, Sun } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
+import { type ComponentType, useEffect, useRef, useState } from "react";
 
 import { BrandLogo } from "@/components/layout/BrandLogo";
+import type { HeaderUserMenuProps } from "@/components/layout/HeaderUserMenu";
 import { MobileMenu } from "@/components/layout/MobileMenu";
 import {
   getInitials,
@@ -21,29 +16,85 @@ import {
 } from "@/components/layout/navigation";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCartCore } from "@/contexts/CartContext";
 import { getAvatarUrl } from "@/lib/avatar";
 import { canBookEquipment, isAdminRole } from "@/lib/roles";
 import { cn } from "@/lib/utils";
+
+let cachedUserMenu: ComponentType<HeaderUserMenuProps> | null = null;
+let userMenuPromise: Promise<ComponentType<HeaderUserMenuProps>> | null = null;
+
+function loadUserMenu(): Promise<ComponentType<HeaderUserMenuProps>> {
+  if (cachedUserMenu) return Promise.resolve(cachedUserMenu);
+  if (!userMenuPromise) {
+    userMenuPromise = import("@/components/layout/HeaderUserMenu")
+      .then((mod) => {
+        cachedUserMenu = mod.HeaderUserMenu;
+        return mod.HeaderUserMenu;
+      })
+      .catch((error) => {
+        userMenuPromise = null;
+        throw error;
+      });
+  }
+  return userMenuPromise;
+}
+
+function preloadUserMenu() {
+  void loadUserMenu().catch(() => undefined);
+}
 
 export function Header() {
   const pathname = usePathname();
   const { resolvedTheme, setTheme } = useTheme();
   const currentTheme = resolvedTheme ?? "dark";
   const { user, isAuth, logout, isLoading } = useAuth();
+  const { getTotalItems, editingBookingId, draftConflict } = useCartCore();
+  const [UserMenu, setUserMenu] =
+    useState<ComponentType<HeaderUserMenuProps> | null>(null);
+  const [menuOpenOnMount, setMenuOpenOnMount] = useState(false);
+  const authActiveRef = useRef(Boolean(isAuth && user));
+  authActiveRef.current = Boolean(isAuth && user);
+
+  useEffect(() => {
+    if (!isAuth || !user) {
+      setUserMenu(null);
+      setMenuOpenOnMount(false);
+    }
+  }, [isAuth, user]);
+
+  function openUserMenu() {
+    if (cachedUserMenu) {
+      setMenuOpenOnMount(true);
+      setUserMenu(() => cachedUserMenu);
+      return;
+    }
+    void loadUserMenu()
+      .then((component) => {
+        if (!authActiveRef.current) return;
+        setMenuOpenOnMount(true);
+        setUserMenu(() => component);
+      })
+      .catch(() => undefined);
+  }
   const isAdmin = isAdminRole(user?.role);
   const canOpenCart = !isLoading && canBookEquipment(user?.role);
+  const totalCartItems = canOpenCart ? getTotalItems() : 0;
+  const isEditingBooking = canOpenCart && editingBookingId !== null;
+  const hasDraftConflict = canOpenCart && Boolean(draftConflict);
+  const cartAriaLabel = isEditingBooking
+    ? `Редактирование бронирования #${editingBookingId}${totalCartItems > 0 ? `, позиций: ${totalCartItems}` : ""}${hasDraftConflict ? ", есть конфликт черновика" : ""}`
+    : totalCartItems > 0
+      ? `Перейти к корзине, позиций: ${totalCartItems}${hasDraftConflict ? ", есть конфликт черновика" : ""}`
+      : hasDraftConflict
+        ? "Перейти к корзине, есть конфликт черновика"
+        : "Перейти к корзине";
   const personalDashboardHref = "/dashboard/bookings/my";
   const personalDashboardLabel = "Мои бронирования";
+
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/50 bg-card/30 backdrop-blur-xl supports-backdrop-filter:bg-background/60">
+    <header className="sticky top-0 z-50 w-full border-b border-border/50 bg-background/90 backdrop-blur-md supports-backdrop-filter:bg-background/75">
       <div className="container flex h-14 items-center justify-between mx-auto px-4 md:px-8">
         <div className="flex items-center gap-2 lg:gap-6">
           <MobileMenu />
@@ -63,7 +114,7 @@ export function Header() {
                   href={item.href}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "relative px-3 py-1.5 text-sm font-medium rounded-lg transition-all duration-200",
+                    "relative px-3 py-1.5 text-sm font-medium rounded-lg transition-colors duration-200",
                     isActive
                       ? "text-foreground bg-secondary"
                       : "text-muted-foreground hover:text-foreground hover:bg-secondary/50",
@@ -76,20 +127,73 @@ export function Header() {
           </nav>
         </div>
 
-        <div className="flex items-center gap-2">
-          {canOpenCart && (
-            <Button
-              variant="ghost"
-              size="icon"
-              asChild
-              className="relative hover:bg-secondary/50"
-              aria-label="Перейти к корзине"
-            >
-              <Link href="/cart">
-                <ShoppingCart className="h-[1.1rem] w-[1.1rem]" />
-              </Link>
-            </Button>
-          )}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {canOpenCart &&
+            (isEditingBooking ? (
+              <Button
+                variant="outline"
+                size="sm"
+                asChild
+                className={cn(
+                  "relative h-9 gap-1.5 px-2.5 border-primary/40 bg-primary/10 text-primary-text hover:bg-primary/15 hover:text-primary-text",
+                  hasDraftConflict &&
+                    "border-amber-500/60 bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200",
+                )}
+                title={cartAriaLabel}
+              >
+                <Link href="/cart" aria-label={cartAriaLabel}>
+                  <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden text-xs font-semibold sm:inline">
+                    Ред. #{editingBookingId}
+                  </span>
+                  <span className="text-xs font-semibold sm:hidden">
+                    #{editingBookingId}
+                  </span>
+                  {totalCartItems > 0 && (
+                    <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold leading-none text-primary-foreground tabular-nums">
+                      {totalCartItems > 99 ? "99+" : totalCartItems}
+                    </span>
+                  )}
+                  {hasDraftConflict && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-1 -right-1 size-2.5 rounded-full bg-amber-500 ring-2 ring-background"
+                    />
+                  )}
+                </Link>
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                size="icon"
+                asChild
+                className="relative hover:bg-secondary/50"
+                title={cartAriaLabel}
+              >
+                <Link href="/cart" aria-label={cartAriaLabel}>
+                  <ShoppingCart
+                    className="h-[1.1rem] w-[1.1rem]"
+                    aria-hidden="true"
+                  />
+                  {totalCartItems > 0 && (
+                    <span className="pointer-events-none absolute -top-0.5 -right-0.5 flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none text-primary-foreground tabular-nums shadow-xs">
+                      {totalCartItems > 99 ? "99+" : totalCartItems}
+                    </span>
+                  )}
+                  {hasDraftConflict && (
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "pointer-events-none absolute size-2.5 rounded-full bg-amber-500 ring-2 ring-background",
+                        totalCartItems > 0
+                          ? "-bottom-0.5 -right-0.5"
+                          : "top-1 right-1",
+                      )}
+                    />
+                  )}
+                </Link>
+              </Button>
+            ))}
 
           <Button
             variant="ghost"
@@ -115,104 +219,60 @@ export function Header() {
             </output>
           ) : isAuth && user ? (
             <div className="flex items-center gap-2 ml-2">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    className="relative h-9 w-9 rounded-full group hidden lg:flex hover:bg-secondary/50"
-                    aria-label="Открыть меню пользователя"
+              {UserMenu ? (
+                <UserMenu
+                  user={user}
+                  isAdmin={isAdmin}
+                  personalDashboardHref={personalDashboardHref}
+                  personalDashboardLabel={personalDashboardLabel}
+                  onLogout={logout}
+                  defaultOpen={menuOpenOnMount}
+                />
+              ) : (
+                <Button
+                  variant="ghost"
+                  className="relative h-9 w-9 rounded-full group hidden lg:flex hover:bg-secondary/50"
+                  aria-label="Открыть меню пользователя"
+                  onPointerEnter={preloadUserMenu}
+                  onFocus={preloadUserMenu}
+                  onClick={openUserMenu}
+                >
+                  <Avatar
+                    userRole={user.role}
+                    className="h-9 w-9 relative border-2 border-background"
                   >
-                    <Avatar
-                      userRole={user.role}
-                      className="h-9 w-9 relative border-2 border-background"
+                    <AvatarImage
+                      src={getAvatarUrl(
+                        user.login,
+                        user.role,
+                        user.avatarSeed,
+                        user.avatarUrl,
+                      )}
+                      alt={user.login}
+                    />
+                    <AvatarFallback
+                      className={cn(
+                        "text-sm font-bold",
+                        isAdmin && "bg-primary text-primary-foreground",
+                      )}
                     >
-                      <AvatarImage
-                        src={getAvatarUrl(
-                          user.login,
-                          user.role,
-                          user.avatarSeed,
-                          user.avatarUrl,
-                        )}
-                        alt={user.login}
-                      />
-                      <AvatarFallback
-                        className={cn(
-                          "text-sm font-bold",
-                          isAdmin && "bg-primary text-primary-foreground",
-                        )}
-                      >
-                        {getInitials(user.login)}
-                      </AvatarFallback>
-                    </Avatar>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-56" align="end" forceMount>
-                  <DropdownMenuItem asChild className="cursor-pointer">
-                    <Link
-                      href="/dashboard/profile"
-                      className="flex flex-col items-start space-y-1 py-2"
-                    >
-                      <div className="flex items-center gap-2">
-                        <p className="text-sm font-medium leading-none">
-                          {user.name}
-                        </p>
-                        {isAdmin && (
-                          <span className="inline-flex items-center gap-1 bg-primary/10 text-primary text-[10px] font-bold px-1.5 py-0.5 rounded border border-primary/20">
-                            <span className="w-1 h-1 bg-primary rounded-full animate-pulse"></span>
-                            Админ
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs leading-none text-muted-foreground">
-                        {user.login}
-                      </p>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-
-                  {isAdmin && (
-                    <>
-                      <DropdownMenuItem asChild>
-                        <Link
-                          href="/dashboard/"
-                          className="cursor-pointer text-blue-600 focus:text-blue-600 focus:bg-blue-50 dark:focus:bg-blue-950/20"
-                        >
-                          <SquareTerminal className="mr-2 h-4 w-4" />
-                          <span className="font-semibold">
-                            Панель управления
-                          </span>
-                        </Link>
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                    </>
-                  )}
-
-                  <DropdownMenuItem asChild>
-                    <Link
-                      href={personalDashboardHref}
-                      className="cursor-pointer"
-                    >
-                      <Package className="mr-2 h-4 w-4" />
-                      <span>{personalDashboardLabel}</span>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive cursor-pointer"
-                    onClick={logout}
-                  >
-                    <LogOut className="mr-2 h-4 w-4" />
-                    <span>Выйти</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                      {getInitials(user.login)}
+                    </AvatarFallback>
+                  </Avatar>
+                </Button>
+              )}
             </div>
           ) : (
-            <div className="hidden sm:flex items-center gap-2 ml-2">
-              <Button variant="ghost" asChild className="hover:bg-secondary/50">
+            <div className="flex items-center gap-2 ml-1 sm:ml-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                asChild
+                className="hover:bg-secondary/50 sm:h-9 sm:px-4"
+              >
                 <Link href="/login">Войти</Link>
               </Button>
-              <Button asChild>
+              <Button asChild className="hidden sm:inline-flex">
                 <Link href="/register">Регистрация</Link>
               </Button>
             </div>

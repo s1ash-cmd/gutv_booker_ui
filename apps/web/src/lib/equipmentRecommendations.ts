@@ -66,22 +66,30 @@ function getCompatibilityTokens(model: EqModelResponseDto) {
     .filter((token) => token.length > 2);
 }
 
+const nameCollator = new Intl.Collator("ru", { sensitivity: "base" });
+
 function scoreRecommendation(
-  source: EqModelResponseDto,
+  sourceId: number,
+  categoryRanks: Map<EquipmentCategory, number>,
   sourceTokens: Set<string>,
   candidate: EqModelResponseDto,
 ) {
-  const categories = complementaryCategories[source.category] ?? [];
-  const categoryIndex = categories.indexOf(candidate.category);
+  if (sourceId === candidate.id) {
+    return 0;
+  }
 
-  if (categoryIndex === -1 || source.id === candidate.id) {
+  const categoryIndex = categoryRanks.get(candidate.category);
+  if (categoryIndex === undefined) {
     return 0;
   }
 
   const candidateTokens = getCompatibilityTokens(candidate);
-  const tokenMatches = candidateTokens.filter((token) =>
-    sourceTokens.has(token),
-  ).length;
+  let tokenMatches = 0;
+  for (const token of candidateTokens) {
+    if (sourceTokens.has(token)) {
+      tokenMatches++;
+    }
+  }
 
   return 100 - categoryIndex * 10 + tokenMatches * 6;
 }
@@ -91,15 +99,30 @@ export function getEquipmentRecommendations(
   models: EqModelResponseDto[],
   limit = 3,
 ) {
+  const categories = complementaryCategories[source.category];
+  if (!categories?.length) {
+    return [];
+  }
+  const categoryRanks = new Map<EquipmentCategory, number>(
+    categories.map((category, index) => [category, index]),
+  );
   const sourceTokens = new Set(getCompatibilityTokens(source));
-  return models
-    .map((model) => ({
+  const scored: Array<{ model: EqModelResponseDto; score: number }> = [];
+  for (const model of models) {
+    const score = scoreRecommendation(
+      source.id,
+      categoryRanks,
+      sourceTokens,
       model,
-      score: scoreRecommendation(source, sourceTokens, model),
-    }))
-    .filter((item) => item.score > 0)
+    );
+    if (score > 0) {
+      scored.push({ model, score });
+    }
+  }
+  return scored
     .sort(
-      (a, b) => b.score - a.score || a.model.name.localeCompare(b.model.name),
+      (a, b) =>
+        b.score - a.score || nameCollator.compare(a.model.name, b.model.name),
     )
     .slice(0, limit)
     .map((item) => item.model);

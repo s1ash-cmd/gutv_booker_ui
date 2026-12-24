@@ -18,6 +18,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { bookingApi, type EquipmentUsagePage } from "@/lib/bookingApi";
 import {
   formatStudioDateKey,
+  formatStudioTime,
   formatStudioYear,
   STUDIO_TIME_ZONE,
 } from "@/lib/dateFormat";
@@ -36,6 +37,17 @@ const statuses: Record<string, { label: string; color: string }> = {
 const pluralRecords = new Intl.PluralRules("ru");
 const columns =
   "@min-[680px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.85fr)]";
+const usageDayFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: STUDIO_TIME_ZONE,
+  day: "numeric",
+  month: "short",
+});
+const usageDayWithYearFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: STUDIO_TIME_ZONE,
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 
 function period(start: string, end: string) {
   const from = new Date(start);
@@ -43,23 +55,14 @@ function period(start: string, end: string) {
   const sameDay = formatStudioDateKey(from) === formatStudioDateKey(to);
   const sameYear = formatStudioYear(from) === formatStudioYear(to);
   const formatDay = (date: Date, includeYear: boolean) =>
-    date.toLocaleDateString("ru-RU", {
-      timeZone: STUDIO_TIME_ZONE,
-      day: "numeric",
-      month: "short",
-      ...(includeYear && { year: "numeric" }),
-    });
-  const formatTime = (date: Date) =>
-    date.toLocaleTimeString("ru-RU", {
-      timeZone: STUDIO_TIME_ZONE,
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    includeYear
+      ? usageDayWithYearFormatter.format(date)
+      : usageDayFormatter.format(date);
   return {
     dates: sameDay
       ? formatDay(from, true)
       : `${formatDay(from, !sameYear)} — ${formatDay(to, true)}`,
-    times: `${formatTime(from)} — ${formatTime(to)} МСК`,
+    times: `${formatStudioTime(from)} — ${formatStudioTime(to)} МСК`,
   };
 }
 
