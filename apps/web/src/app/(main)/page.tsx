@@ -5,7 +5,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Fragment,
   memo,
+  type ReactNode,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -39,6 +41,11 @@ import {
   equipmentAccessNames as accessNames,
   equipmentCategoryNames as categoryNames,
 } from "@/lib/equipmentPresentation";
+import {
+  type MarkdownPreviewLine,
+  type MarkdownPreviewToken,
+  parseMarkdownPreview,
+} from "@/lib/markdownPreview";
 import { canBookEquipment } from "@/lib/roles";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
@@ -53,20 +60,52 @@ const InventoryPickerDialog = dynamic(
 
 const ruNameCollator = new Intl.Collator("ru", { sensitivity: "base" });
 
-function stripMarkdownPreview(text: string): string {
-  return text
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[`*_~>#]/g, "")
-    .replace(/\r\n/g, "\n")
-    .replace(/\n{2,}/g, "\n")
-    .trim();
+function renderPreviewTokens(
+  tokens: MarkdownPreviewToken[],
+  keyPrefix: string,
+): ReactNode[] {
+  return tokens.map((token, index) => {
+    const key = `${keyPrefix}-${index}`;
+    switch (token.type) {
+      case "text":
+        return token.value;
+      case "code":
+        return (
+          <code
+            key={key}
+            className="rounded bg-muted px-1 py-0.5 font-mono text-[0.9em]"
+          >
+            {token.value}
+          </code>
+        );
+      case "strong":
+        return (
+          <strong key={key} className="font-semibold text-foreground/90">
+            {renderPreviewTokens(token.children, key)}
+          </strong>
+        );
+      case "em":
+        return (
+          <em key={key} className="italic">
+            {renderPreviewTokens(token.children, key)}
+          </em>
+        );
+      case "del":
+        return (
+          <del key={key} className="line-through">
+            {renderPreviewTokens(token.children, key)}
+          </del>
+        );
+      default:
+        return null;
+    }
+  });
 }
 
 type IndexedCatalogEntry = {
   model: CatalogModel;
   nameLower: string;
-  plainDescription: string;
+  descriptionLines: MarkdownPreviewLine[];
   topAttributes: ReadonlyArray<readonly [string, string]>;
 };
 
@@ -89,7 +128,7 @@ const CatalogModelCard = memo(function CatalogModelCard({
   unavailable: boolean;
   onSelect: (model: CatalogModel) => void;
 }) {
-  const { model, plainDescription, topAttributes } = entry;
+  const { model, descriptionLines, topAttributes } = entry;
   const prefetchHandlers = useHoverPrefetch(() =>
     equipmentApi.prefetch_details(model.id),
   );
@@ -98,7 +137,7 @@ const CatalogModelCard = memo(function CatalogModelCard({
     <div className="relative bg-card/85 border border-border/50 rounded-2xl p-3 sm:p-5 overflow-hidden hover:bg-card transition-colors group flex flex-col [content-visibility:auto] [contain-intrinsic-size:auto_320px]">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-8 -right-8 size-36 rounded-full bg-[radial-gradient(circle,color-mix(in_oklab,var(--primary)_18%,transparent),transparent_70%)] opacity-80 transition-opacity duration-300 group-hover:opacity-100"
+        className="pointer-events-none absolute -top-12 -right-12 size-44 rounded-full bg-[radial-gradient(circle,color-mix(in_oklab,var(--primary)_9%,transparent)_0%,transparent_72%)] opacity-75 transition-opacity duration-300 group-hover:opacity-100"
       />
 
       <Link
@@ -116,9 +155,14 @@ const CatalogModelCard = memo(function CatalogModelCard({
           </h2>
         </div>
 
-        {plainDescription && (
-          <p className="mb-3 line-clamp-3 whitespace-pre-line break-words text-xs leading-relaxed text-muted-foreground sm:mb-4 sm:text-sm">
-            {plainDescription}
+        {descriptionLines.length > 0 && (
+          <p className="mb-3 line-clamp-3 break-words text-xs leading-relaxed text-muted-foreground sm:mb-4 sm:text-sm">
+            {descriptionLines.map((line, lineIndex) => (
+              <Fragment key={`${model.id}-line-${lineIndex}`}>
+                {lineIndex > 0 && <br />}
+                {renderPreviewTokens(line, `${model.id}-${lineIndex}`)}
+              </Fragment>
+            ))}
           </p>
         )}
 
@@ -279,9 +323,9 @@ export default function HomePage() {
       .map((model) => ({
         model,
         nameLower: model.name.toLowerCase(),
-        plainDescription: model.description
-          ? stripMarkdownPreview(model.description)
-          : "",
+        descriptionLines: model.description
+          ? parseMarkdownPreview(model.description)
+          : [],
         topAttributes: Object.entries(model.attributes)
           .slice(0, 3)
           .map(([key, value]) => [key, String(value)] as const),
