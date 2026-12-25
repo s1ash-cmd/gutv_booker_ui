@@ -129,22 +129,26 @@ export function buildBookingPeriodPreset(
   pickupTime = DEFAULT_PICKUP_TIME,
   dropoffTime = DEFAULT_DROPOFF_TIME,
 ): BookingPeriod {
-  const pickup = normalizeTime(pickupTime, DEFAULT_PICKUP_TIME);
-  const dropoff = normalizeTime(dropoffTime, DEFAULT_DROPOFF_TIME);
+  const rawPickup = normalizeTime(pickupTime, DEFAULT_PICKUP_TIME);
+  const rawDropoff = normalizeTime(dropoffTime, DEFAULT_DROPOFF_TIME);
+  const singleDayPickup =
+    rawPickup < rawDropoff ? rawPickup : DEFAULT_PICKUP_TIME;
+  const singleDayDropoff =
+    rawPickup < rawDropoff ? rawDropoff : DEFAULT_DROPOFF_TIME;
   const todayKey = formatStudioDateKey(now);
 
   if (preset === "today") {
     return {
-      startTime: `${todayKey}T${pickup}`,
-      endTime: `${todayKey}T${dropoff}`,
+      startTime: `${todayKey}T${singleDayPickup}`,
+      endTime: `${todayKey}T${singleDayDropoff}`,
     };
   }
 
   if (preset === "tomorrow") {
     const tomorrowKey = addStudioDays(todayKey, 1);
     return {
-      startTime: `${tomorrowKey}T${pickup}`,
-      endTime: `${tomorrowKey}T${dropoff}`,
+      startTime: `${tomorrowKey}T${singleDayPickup}`,
+      endTime: `${tomorrowKey}T${singleDayDropoff}`,
     };
   }
 
@@ -154,20 +158,22 @@ export function buildBookingPeriodPreset(
     const saturdayKey = addStudioDays(todayKey, daysToSaturday);
     const sundayKey = addStudioDays(saturdayKey, 1);
     return {
-      startTime: `${saturdayKey}T${pickup}`,
-      endTime: `${sundayKey}T${dropoff}`,
+      startTime: `${saturdayKey}T${rawPickup}`,
+      endTime: `${sundayKey}T${rawDropoff}`,
     };
   }
 
-  // "in3days": pick the earliest day at `pickup` MSK that satisfies >= 72h notice.
+  // "in3days": pick the earliest day at `singleDayPickup` MSK that satisfies >= 72h notice.
   const dayPlus3 = addStudioDays(todayKey, 3);
-  const candidateIso = studioDatetimeLocalToUtcIso(`${dayPlus3}T${pickup}`);
+  const candidateIso = studioDatetimeLocalToUtcIso(
+    `${dayPlus3}T${singleDayPickup}`,
+  );
   const targetDay =
     candidateIso && Date.parse(candidateIso) - now.getTime() >= SHORT_NOTICE_MS
       ? dayPlus3
       : addStudioDays(todayKey, 4);
   return {
-    startTime: `${targetDay}T${pickup}`,
-    endTime: `${targetDay}T${dropoff}`,
+    startTime: `${targetDay}T${singleDayPickup}`,
+    endTime: `${targetDay}T${singleDayDropoff}`,
   };
 }

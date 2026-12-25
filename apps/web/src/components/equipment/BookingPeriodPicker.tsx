@@ -90,8 +90,8 @@ export function BookingPeriodPicker({
           {trigger}
         </DialogTrigger>
       )}
-      <DialogContent className="max-w-[min(24rem,calc(100%-2rem))] gap-3 p-4 sm:max-w-sm sm:p-5">
-        <DialogHeader className="text-left">
+      <DialogContent className="flex max-w-[min(24rem,calc(100%-2rem))] flex-col gap-3 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-w-sm sm:p-5">
+        <DialogHeader className="shrink-0 text-left">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>

@@ -175,4 +175,29 @@ test("buildBookingPeriodPreset computes Moscow presets including rule-compliant 
     { ...bookingPeriod.buildBookingPeriodPreset("in3days", fridayMorning) },
     { startTime: "2026-10-12T10:00", endTime: "2026-10-12T18:00" },
   );
+
+  // Overnight times (e.g. 20:00 -> 10:00) stay valid on single-day presets by resetting to defaults,
+  // while multi-day weekend preset keeps the user's times.
+  assert.deepEqual(
+    {
+      ...bookingPeriod.buildBookingPeriodPreset(
+        "tomorrow",
+        fridayAfternoon,
+        "20:00",
+        "10:00",
+      ),
+    },
+    { startTime: "2026-10-10T10:00", endTime: "2026-10-10T18:00" },
+  );
+  assert.deepEqual(
+    {
+      ...bookingPeriod.buildBookingPeriodPreset(
+        "weekend",
+        fridayAfternoon,
+        "20:00",
+        "10:00",
+      ),
+    },
+    { startTime: "2026-10-10T20:00", endTime: "2026-10-11T10:00" },
+  );
 });

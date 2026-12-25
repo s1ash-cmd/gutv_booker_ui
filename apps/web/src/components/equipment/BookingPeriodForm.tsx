@@ -67,8 +67,11 @@ export function BookingPeriodForm({
     from: calendarDate(period.startTime),
     to: calendarDate(period.endTime),
   }));
-  const [month, setMonth] = useState<Date | undefined>(
-    () => calendarDate(period.startTime) ?? calendarDate(period.endTime),
+  const [month, setMonth] = useState<Date>(
+    () =>
+      calendarDate(period.startTime) ??
+      calendarDate(period.endTime) ??
+      new Date(),
   );
   const [pickup, setPickup] = useState(
     period.startTime.slice(11, 16) || DEFAULT_PICKUP_TIME,
@@ -77,7 +80,8 @@ export function BookingPeriodForm({
     period.endTime.slice(11, 16) || DEFAULT_DROPOFF_TIME,
   );
 
-  const { from, to = from } = range;
+  const from = range?.from;
+  const to = range?.to ?? from;
   const selection: BookingPeriod = {
     startTime: from ? `${formatStudioDateKey(from)}T${pickup}` : "",
     endTime: to ? `${formatStudioDateKey(to)}T${dropoff}` : "",
@@ -109,15 +113,16 @@ export function BookingPeriodForm({
 
   return (
     <form
-      className="grid min-w-0 gap-3.5"
+      className="flex min-w-0 flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         if (interval && !disabled && !submitting) {
           void onChange(selection);
         }
       }}
     >
-      <fieldset className="flex flex-wrap gap-1.5 border-0 p-0">
+      <fieldset className="flex shrink-0 flex-wrap gap-1.5 border-0 p-0">
         <legend className="sr-only">Быстрый выбор дат</legend>
         {PRESETS.map((preset) => (
           <Button
@@ -134,21 +139,25 @@ export function BookingPeriodForm({
         ))}
       </fieldset>
 
-      <Calendar
-        mode="range"
-        locale={ru}
-        timeZone={STUDIO_TIME_ZONE}
-        required
-        resetOnSelect
-        month={month}
-        onMonthChange={setMonth}
-        selected={range}
-        onSelect={setRange}
-        className="w-full p-0 [--cell-size:2rem]"
-      />
+      <div className="w-full shrink-0">
+        <Calendar
+          mode="range"
+          locale={ru}
+          timeZone={STUDIO_TIME_ZONE}
+          required
+          resetOnSelect
+          month={month}
+          onMonthChange={setMonth}
+          selected={range}
+          onSelect={(next) =>
+            setRange(next ?? { from: undefined, to: undefined })
+          }
+          className="w-full p-0 [--cell-size:2.125rem] sm:[--cell-size:2.25rem]"
+        />
+      </div>
 
-      <div className="grid grid-cols-2 gap-3 text-sm">
-        <label htmlFor={pickupId} className="grid min-w-0 gap-1.5">
+      <div className="grid shrink-0 grid-cols-2 gap-3 text-sm">
+        <label htmlFor={pickupId} className="flex min-w-0 flex-col gap-1.5">
           <span className="truncate text-xs font-medium text-muted-foreground">
             Выдача{from && `, ${formatStudioDayShort(from)}`}
           </span>
@@ -159,9 +168,10 @@ export function BookingPeriodForm({
             disabled={disabled || submitting}
             value={pickup}
             onChange={(event) => setPickup(event.target.value)}
+            className="flex h-10 w-full max-w-full min-w-0 appearance-none items-center px-2.5 leading-normal [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:text-left"
           />
         </label>
-        <label htmlFor={dropoffId} className="grid min-w-0 gap-1.5">
+        <label htmlFor={dropoffId} className="flex min-w-0 flex-col gap-1.5">
           <span className="truncate text-xs font-medium text-muted-foreground">
             Возврат{to && `, ${formatStudioDayShort(to)}`}
           </span>
@@ -172,12 +182,13 @@ export function BookingPeriodForm({
             disabled={disabled || submitting}
             value={dropoff}
             onChange={(event) => setDropoff(event.target.value)}
+            className="flex h-10 w-full max-w-full min-w-0 appearance-none items-center px-2.5 leading-normal [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:text-left"
           />
         </label>
       </div>
 
       {summary && duration && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs">
           <span className="font-medium text-foreground">{summary}</span>
           <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 font-medium text-muted-foreground">
             <Clock className="size-3 shrink-0" aria-hidden="true" />
@@ -187,7 +198,7 @@ export function BookingPeriodForm({
       )}
 
       {shortNotice && (
-        <p className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+        <p className="flex shrink-0 items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
           <AlertTriangle
             className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
             aria-hidden="true"
@@ -197,14 +208,14 @@ export function BookingPeriodForm({
       )}
 
       {from && pickup && dropoff && !interval && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="shrink-0 text-xs text-destructive">
           Возврат должен быть позже выдачи.
         </p>
       )}
 
       {error && <ErrorMessage message={error} />}
 
-      <div className="flex flex-wrap-reverse justify-end gap-2 pt-1">
+      <div className="flex shrink-0 flex-wrap-reverse justify-end gap-2 pt-1">
         {allowClear && (period.startTime || period.endTime) && (
           <Button
             type="button"
