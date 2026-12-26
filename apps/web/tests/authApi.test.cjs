@@ -173,8 +173,9 @@ test("registration signs the new account in with one session", async () => {
 
   assert.match(
     api.calls[0].query,
-    /register\(input: \$input\) \{ accessToken \}/,
+    /register\(input: \$input\) \{ accessToken user \{ /,
   );
+  assert.doesNotMatch(api.calls[0].query, /refreshToken/);
   assert.equal(env.values.get("auth_signed_in"), "1");
   await tab.authenticatedGraphqlRequest("query Me { me { id } }");
   assert.equal(tokenName(api.calls[1].token), "access-new-account");
@@ -193,9 +194,15 @@ test("a reloaded tab gets its access token from the cookie once and then reuses 
 
   const [refresh] = api.refreshCalls();
   assert.equal(api.refreshCalls().length, 1);
-  // The cookie carries the refresh token: no argument, and only the access token comes back.
+  // The cookie carries the refresh token: no argument, and refreshToken is never selected back.
   assert.equal(refresh.variables, undefined);
-  assert.match(refresh.query, /refreshToken \{ accessToken \}/);
+  assert.match(refresh.query, /refreshToken \{ accessToken user \{ /);
+  assert.doesNotMatch(
+    refresh.query.slice(
+      refresh.query.indexOf("{", refresh.query.indexOf("refreshToken")),
+    ),
+    /refreshToken/,
+  );
   assert.deepEqual(
     api.dataCalls().map((call) => tokenName(call.token)),
     ["access-cookie", "access-cookie", "access-cookie"],
@@ -678,4 +685,108 @@ test("profile password change authenticates and preserves the current session", 
   const session = authApi.readSession();
   await authApi.changePassword("old-password", "new-password");
   assert.deepEqual(authApi.readSession(), session);
+});
+
+test("refreshToken, login and register hydrate AuthPayload.user and drop it on session change", async () => {
+  const env = environment();
+  const api = server({
+    refreshes: [
+      {
+        refreshToken: {
+          accessToken: jwt("access-cookie"),
+          user: {
+            id: 7,
+            login: "alice",
+            name: "Алиса",
+            role: "osnova",
+            telegramChatId: 123456,
+            avatarSeed: "seed-7",
+            avatarUrl: "/avatars/7.webp",
+          },
+        },
+      },
+      {
+        refreshToken: {
+          accessToken: jwt("access-fallback"),
+        },
+      },
+    ],
+    data: [
+      {
+        login: {
+          accessToken: jwt("access-bob"),
+          user: {
+            id: 9,
+            login: "bob",
+            name: "Боб",
+            role: 3,
+            telegramChatId: null,
+            avatarSeed: null,
+            avatarUrl: null,
+          },
+        },
+      },
+      {
+        register: {
+          accessToken: jwt("access-new"),
+          user: {
+            id: 12,
+            login: "newbie",
+            name: "Новичок",
+            role: "User",
+            telegramChatId: null,
+            avatarSeed: "seed-12",
+            avatarUrl: null,
+          },
+        },
+      },
+    ],
+  });
+  const tab = env.tab(api.request);
+
+  const initial = await tab.authApi.getSessionAuth();
+  assert.equal(tokenName(initial.accessToken), "access-cookie");
+  assert.deepEqual(JSON.parse(JSON.stringify(initial.user)), {
+    id: "7",
+    login: "alice",
+    name: "Алиса",
+    role: "Osnova",
+    isTelegramLinked: true,
+    avatarSeed: "seed-7",
+    avatarUrl: "/avatars/7.webp",
+  });
+  // Cached within the same session without another refresh roundtrip.
+  const cached = await tab.authApi.getSessionAuth();
+  assert.equal(api.refreshCalls().length, 1);
+  assert.equal(cached.user.id, "7");
+
+  const loggedIn = await tab.authApi.login("bob", "password");
+  assert.equal(tokenName(loggedIn.accessToken), "access-bob");
+  assert.deepEqual(JSON.parse(JSON.stringify(loggedIn.user)), {
+    id: "9",
+    login: "bob",
+    name: "Боб",
+    role: "Admin",
+    isTelegramLinked: false,
+    avatarSeed: null,
+    avatarUrl: null,
+  });
+
+  const registered = await tab.authApi.register({
+    login: "newbie",
+    password: "password",
+    name: "Новичок",
+    joinYear: 2026,
+  });
+  assert.equal(tokenName(registered.accessToken), "access-new");
+  assert.equal(registered.user.id, "12");
+  assert.equal(registered.user.avatarSeed, "seed-12");
+
+  // Clearing session drops cached user; a response without user falls back to null.
+  tab.authApi.clearSession();
+  assert.equal(await tab.authApi.getSessionAuth(), null);
+  env.localStorage.setItem("auth_signed_in", "1");
+  const fallback = await tab.authApi.getSessionAuth();
+  assert.equal(tokenName(fallback.accessToken), "access-fallback");
+  assert.equal(fallback.user, null);
 });

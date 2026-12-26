@@ -25,7 +25,72 @@ export type AuthSession = {
   signedIn: boolean;
 };
 
-let memory: { sessionId: string | null; token: string } | null = null;
+export type AuthUser = {
+  id: string;
+  login: string;
+  name: string;
+  role: string;
+  isTelegramLinked: boolean;
+  avatarSeed: string | null;
+  avatarUrl: string | null;
+};
+
+export type SessionAuth = {
+  accessToken: string;
+  user: AuthUser | null;
+};
+
+type GraphqlAuthUser = {
+  id: number | string;
+  login: string;
+  name: string;
+  role: string | number;
+  telegramChatId?: string | number | null;
+  avatarSeed?: string | null;
+  avatarUrl?: string | null;
+};
+
+type AuthPayloadResponse = {
+  accessToken: string;
+  user?: GraphqlAuthUser | null;
+};
+
+const authUserFields = "id login name role telegramChatId avatarSeed avatarUrl";
+const authRoleNames = ["User", "Osnova", "Ronin", "Admin"] as const;
+
+function normalizeAuthRole(role: string | number): string {
+  if (typeof role === "number") {
+    return authRoleNames[role] ?? "User";
+  }
+
+  const normalized = role.trim().toLowerCase();
+  if (normalized === "admin") return "Admin";
+  if (normalized === "ronin") return "Ronin";
+  if (normalized === "osnova") return "Osnova";
+  if (normalized === "user") return "User";
+  return role;
+}
+
+function mapAuthUser(
+  user: GraphqlAuthUser | null | undefined,
+): AuthUser | null {
+  if (!user) return null;
+  return {
+    id: String(user.id),
+    login: user.login,
+    name: user.name,
+    role: normalizeAuthRole(user.role),
+    isTelegramLinked: Boolean(user.telegramChatId),
+    avatarSeed: user.avatarSeed ?? null,
+    avatarUrl: user.avatarUrl ?? null,
+  };
+}
+
+let memory: {
+  sessionId: string | null;
+  token: string;
+  user: AuthUser | null;
+} | null = null;
 const inflightAuthenticatedRequests = new Map<string, Promise<unknown>>();
 const refreshPromises = new Map<string, Promise<string>>();
 const logoutPromises = new Map<string, Promise<void>>();
@@ -84,10 +149,16 @@ function expiresSoon(token: string) {
 }
 
 // The access token of this tab, if it belongs to the current session and is still usable.
-function peekToken(session: AuthSession) {
+function peekSession(session: AuthSession): SessionAuth | null {
   if (!session.signedIn || !memory || memory.sessionId !== session.sessionId)
     return null;
-  return expiresSoon(memory.token) ? null : memory.token;
+  return expiresSoon(memory.token)
+    ? null
+    : { accessToken: memory.token, user: memory.user };
+}
+
+function peekToken(session: AuthSession) {
+  return peekSession(session)?.accessToken ?? null;
 }
 
 function removeLegacyTokens() {
@@ -95,12 +166,12 @@ function removeLegacyTokens() {
   localStorage.removeItem(legacyRefreshTokenKey);
 }
 
-function startSession(accessToken: string) {
+function startSession(accessToken: string, user: AuthUser | null) {
   const sessionId = newSessionId();
   removeLegacyTokens();
   localStorage.setItem(sessionIdKey, sessionId);
   localStorage.setItem(signedInKey, "1");
-  memory = { sessionId, token: accessToken };
+  memory = { sessionId, token: accessToken, user };
 }
 
 // The id changes too, so every tab drops what belonged to the previous account.
@@ -155,19 +226,24 @@ function isSessionRejected(error: unknown) {
   );
 }
 
-async function requestRefresh(legacyToken: string | null) {
-  // Only the access token is requested: a refresh token must never reach page code.
+async function requestRefresh(
+  legacyToken: string | null,
+): Promise<SessionAuth> {
+  // Never select refreshToken: it must stay strictly in the HttpOnly cookie.
   const data = legacyToken
-    ? await graphqlRequest<{ refreshToken: { accessToken: string } }>(
+    ? await graphqlRequest<{ refreshToken: AuthPayloadResponse }>(
         `mutation RefreshToken($refreshToken: String) {
-          refreshToken(refreshToken: $refreshToken) { accessToken }
+          refreshToken(refreshToken: $refreshToken) { accessToken user { ${authUserFields} } }
         }`,
         { refreshToken: legacyToken },
       )
-    : await graphqlRequest<{ refreshToken: { accessToken: string } }>(
-        "mutation RefreshToken { refreshToken { accessToken } }",
+    : await graphqlRequest<{ refreshToken: AuthPayloadResponse }>(
+        `mutation RefreshToken { refreshToken { accessToken user { ${authUserFields} } } }`,
       );
-  return data.refreshToken.accessToken;
+  return {
+    accessToken: data.refreshToken.accessToken,
+    user: mapAuthUser(data.refreshToken.user),
+  };
 }
 
 async function rotate(useUnlockedRetry: boolean) {
@@ -208,13 +284,17 @@ async function refreshAccessToken(
   if (!expected.signedIn) throw new ApiError(401, "Нет активной сессии");
 
   try {
-    const token = await rotate(useUnlockedRetry);
+    const refreshed = await rotate(useUnlockedRetry);
     // A logout or login may have completed while waiting.
     assertSameSession(expected);
     removeLegacyTokens();
     localStorage.setItem(signedInKey, "1");
-    memory = { sessionId: expected.sessionId, token };
-    return token;
+    memory = {
+      sessionId: expected.sessionId,
+      token: refreshed.accessToken,
+      user: refreshed.user,
+    };
+    return refreshed.accessToken;
   } catch (error) {
     // An answer for a session that has since ended or been replaced changes nothing.
     if (!isSameSession(expected)) throw new SessionChangedError();
@@ -362,15 +442,13 @@ function endServerSession(all: boolean) {
   return operation;
 }
 
-type SignInPayload = { accessToken: string };
-
 async function signIn<TKey extends string>(
   field: TKey,
   query: string,
   variables: Record<string, unknown>,
-) {
+): Promise<SessionAuth> {
   const session = readSession();
-  const data = await graphqlRequest<Record<TKey, SignInPayload>>(
+  const data = await graphqlRequest<Record<TKey, AuthPayloadResponse>>(
     query,
     variables,
   ).catch((error: unknown) => {
@@ -380,8 +458,9 @@ async function signIn<TKey extends string>(
 
   // A login or logout in another tab while this one was pending wins.
   assertSameSession(session);
-  startSession(data[field].accessToken);
-  return data[field];
+  const user = mapAuthUser(data[field].user);
+  startSession(data[field].accessToken, user);
+  return { accessToken: data[field].accessToken, user };
 }
 
 export type RegisterInput = {
@@ -447,7 +526,7 @@ export const authApi = {
     signIn(
       "login",
       `mutation Login($input: LoginInput!) {
-        login(input: $input) { accessToken }
+        login(input: $input) { accessToken user { ${authUserFields} } }
       }`,
       { input: { login, password } },
     ),
@@ -458,7 +537,7 @@ export const authApi = {
     signIn(
       "register",
       `mutation Register($input: RegisterInput!) {
-        register(input: $input) { accessToken }
+        register(input: $input) { accessToken user { ${authUserFields} } }
       }`,
       { input },
     ),
@@ -467,6 +546,29 @@ export const authApi = {
   clearSession,
   logout: () => endServerSession(false),
   logoutAll: () => endServerSession(true),
+
+  // The access token and hydrated user of this tab, refreshed through the cookie when
+  // needed. Null when nobody is signed in or the server no longer accepts the session.
+  getSessionAuth: async (): Promise<SessionAuth | null> => {
+    const session = readSession();
+    const cached = peekSession(session);
+    if (cached) return cached;
+    if (!session.signedIn) return null;
+    try {
+      const accessToken = await getRefreshedAccessToken(session, null);
+      const user =
+        memory &&
+        memory.sessionId === session.sessionId &&
+        memory.token === accessToken
+          ? memory.user
+          : null;
+      return { accessToken, user };
+    } catch (error) {
+      // The server no longer accepts this session, which is now forgotten.
+      if (isSessionRejected(error)) return null;
+      throw error;
+    }
+  },
 
   // The access token of this tab, refreshed through the cookie when needed. Null when
   // nobody is signed in or the server no longer accepts the session.

@@ -4,8 +4,7 @@ import Uppy from "@uppy/core";
 import Dashboard from "@uppy/dashboard";
 import ImageEditor from "@uppy/image-editor";
 import Russian from "@uppy/locales/lib/ru_RU.js";
-import { Reorder } from "framer-motion";
-import { GripVertical } from "lucide-react";
+import { ChevronLeft, ChevronRight, GripVertical } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 import { ErrorMessage } from "@/components/ErrorMessage";
@@ -72,6 +71,22 @@ export function PhotoPicker({
   );
 }
 
+function moveFile<T>(items: readonly T[], fromIndex: number, toIndex: number) {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex >= items.length
+  ) {
+    return [...items];
+  }
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
 function Picker({
   maxFiles,
   busy,
@@ -92,11 +107,22 @@ function Picker({
   const [progress, setProgress] = useState({ saved: 0, total: 0 });
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const reorderDisabled = busy || editing;
   const { resolvedTheme } = useTheme();
+  const shiftFile = (id: string, delta: -1 | 1) => {
+    setFiles((current) => {
+      const fromIndex = current.findIndex((candidate) => candidate.id === id);
+      return moveFile(current, fromIndex, fromIndex + delta);
+    });
+  };
   useEffect(() => {
     if (!target.current) return;
     setFiles([]);
     setEditing(false);
+    setDraggedId(null);
+    setDragOverId(null);
     const uppy = new Uppy({
       locale: Russian,
       restrictions: {
@@ -144,9 +170,17 @@ function Picker({
       updateFiles();
       setError(null);
     });
-    uppy.on("file-removed", updateFiles);
+    uppy.on("file-removed", () => {
+      updateFiles();
+      setDraggedId(null);
+      setDragOverId(null);
+    });
     uppy.on("thumbnail:generated", updateFiles);
-    uppy.on("file-editor:start", () => setEditing(true));
+    uppy.on("file-editor:start", () => {
+      setEditing(true);
+      setDraggedId(null);
+      setDragOverId(null);
+    });
     uppy.on("file-editor:complete", () => {
       updateFiles();
       setEditing(false);
@@ -168,66 +202,117 @@ function Picker({
       {fileCount > 1 && (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
-            Перетащите миниатюры, чтобы задать порядок добавления фото в
-            галерею.
+            Перетащите миниатюры или используйте стрелки, чтобы задать порядок
+            добавления фото в галерею.
           </p>
-          <Reorder.Group
-            axis="x"
-            values={files}
-            onReorder={setFiles}
+          <ul
             className="flex gap-2 overflow-x-auto p-1"
             aria-label="Порядок загрузки фотографий"
           >
-            {files.map((file, index) => (
-              <Reorder.Item
-                key={file.id}
-                value={file}
-                dragListener={!busy && !editing}
-                tabIndex={busy || editing ? -1 : 0}
-                aria-label={`Фото ${index + 1}: ${file.name}. Для перемещения используйте стрелки влево и вправо.`}
-                onKeyDown={(event) => {
-                  if (busy || editing) return;
-                  const offset =
-                    event.key === "ArrowLeft"
-                      ? -1
-                      : event.key === "ArrowRight"
-                        ? 1
-                        : 0;
-                  const destination = index + offset;
-                  if (!offset || destination < 0 || destination >= files.length)
-                    return;
-                  event.preventDefault();
-                  const reordered = [...files];
-                  reordered.splice(
-                    destination,
-                    0,
-                    reordered.splice(index, 1)[0],
-                  );
-                  setFiles(reordered);
-                }}
-                className="relative w-24 shrink-0 cursor-grab rounded-lg border bg-card p-1 focus-visible:outline-2 focus-visible:outline-ring active:cursor-grabbing"
-                style={{ touchAction: "pan-y" }}
-              >
-                {file.preview ? (
-                  // biome-ignore lint/performance/noImgElement: Uppy generates local image previews.
-                  <img
-                    src={file.preview}
-                    alt=""
-                    draggable={false}
-                    className="h-16 w-full rounded object-cover"
-                  />
-                ) : (
-                  <div className="h-16 rounded bg-muted" />
-                )}
-                <span className="mt-1 flex items-center gap-1 text-xs">
-                  <GripVertical className="size-3 shrink-0" />
-                  <span className="truncate">
-                    {index + 1}. {file.name}
+            {files.map((file, index) => {
+              const isDragging = draggedId === file.id;
+              const isDropTarget =
+                dragOverId === file.id &&
+                draggedId !== null &&
+                draggedId !== file.id;
+              return (
+                <li
+                  key={file.id}
+                  draggable={!reorderDisabled}
+                  onDragStart={(event) => {
+                    if (reorderDisabled) {
+                      event.preventDefault();
+                      return;
+                    }
+                    setDraggedId(file.id);
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", file.id);
+                  }}
+                  onDragOver={(event) => {
+                    if (reorderDisabled || !draggedId || draggedId === file.id)
+                      return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    if (dragOverId !== file.id) setDragOverId(file.id);
+                  }}
+                  onDragLeave={(event) => {
+                    if (
+                      dragOverId === file.id &&
+                      !event.currentTarget.contains(
+                        event.relatedTarget as Node | null,
+                      )
+                    ) {
+                      setDragOverId(null);
+                    }
+                  }}
+                  onDrop={(event) => {
+                    if (reorderDisabled || !draggedId) return;
+                    event.preventDefault();
+                    const sourceId = draggedId;
+                    setDraggedId(null);
+                    setDragOverId(null);
+                    if (sourceId === file.id) return;
+                    setFiles((current) => {
+                      const fromIndex = current.findIndex(
+                        (candidate) => candidate.id === sourceId,
+                      );
+                      const toIndex = current.findIndex(
+                        (candidate) => candidate.id === file.id,
+                      );
+                      return moveFile(current, fromIndex, toIndex);
+                    });
+                  }}
+                  onDragEnd={() => {
+                    setDraggedId(null);
+                    setDragOverId(null);
+                  }}
+                  className={`relative w-24 shrink-0 rounded-lg border bg-card p-1 transition-all ${
+                    reorderDisabled ? "" : "cursor-grab active:cursor-grabbing"
+                  } ${isDragging ? "opacity-50" : ""} ${
+                    isDropTarget ? "border-primary ring-2 ring-primary/40" : ""
+                  }`}
+                >
+                  {file.preview ? (
+                    // biome-ignore lint/performance/noImgElement: Uppy generates local image previews.
+                    <img
+                      src={file.preview}
+                      alt=""
+                      draggable={false}
+                      className="h-16 w-full rounded object-cover"
+                    />
+                  ) : (
+                    <div className="h-16 rounded bg-muted" />
+                  )}
+                  <span className="mt-1 flex items-center gap-1 text-xs">
+                    <GripVertical className="size-3 shrink-0 text-muted-foreground" />
+                    <span className="truncate">
+                      {index + 1}. {file.name}
+                    </span>
                   </span>
-                </span>
-              </Reorder.Item>
-            ))}
-          </Reorder.Group>
+                  <div className="mt-1 flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={reorderDisabled || index === 0}
+                      aria-label={`Переместить фото ${index + 1} (${file.name}) левее`}
+                      onClick={() => shiftFile(file.id, -1)}
+                      className="inline-flex h-7 flex-1 items-center justify-center rounded border border-border/70 bg-muted/40 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      <ChevronLeft className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reorderDisabled || index === files.length - 1}
+                      aria-label={`Переместить фото ${index + 1} (${file.name}) правее`}
+                      onClick={() => shiftFile(file.id, 1)}
+                      className="inline-flex h-7 flex-1 items-center justify-center rounded border border-border/70 bg-muted/40 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      <ChevronRight className="size-3.5" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
       <p className="text-xs text-muted-foreground">
@@ -252,6 +337,8 @@ function Picker({
             const orderedFiles = files.map((file) => uppy?.getFile(file.id));
             if (!uppy || !orderedFiles.length) return;
             setProgress({ saved: 0, total: files.length });
+            setDraggedId(null);
+            setDragOverId(null);
             setBusy(true);
             setError(null);
             try {

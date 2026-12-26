@@ -183,11 +183,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
 
       try {
-        // After a reload the access token comes from the refresh cookie.
-        const token = await authApi.getAccessToken();
-        if (!isCurrent() || !token) return;
+        // After a reload the access token (and current user snapshot) come from the refresh cookie.
+        const auth = authApi.getSessionAuth
+          ? await authApi.getSessionAuth()
+          : await authApi
+              .getAccessToken()
+              .then((accessToken) =>
+                accessToken ? { accessToken, user: null } : null,
+              );
+        if (!isCurrent() || !auth) return;
+        if (auth.user) {
+          setState((previous) => ({
+            user: auth.user,
+            isLoading: false,
+            sessionKey,
+            subtreeKey: nextSubtreeKey(previous, sessionKey),
+          }));
+          return;
+        }
         setState((previous) => ({
-          user: mapJwtToUser(decodeJWT(token)),
+          user: mapJwtToUser(decodeJWT(auth.accessToken)),
           isLoading: true,
           sessionKey,
           subtreeKey: nextSubtreeKey(previous, sessionKey),
@@ -215,7 +230,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           console.error("Ошибка синхронизации пользователя:", error);
       } finally {
         if (isCurrent()) {
-          setState((previous) => ({ ...previous, isLoading: false }));
+          setState((previous) =>
+            previous.isLoading ? { ...previous, isLoading: false } : previous,
+          );
         } else if (isActive && requestVersion.current === version) {
           // A rejected session is forgotten in this tab, where no storage event is
           // emitted. Synchronize immediately in that case too.

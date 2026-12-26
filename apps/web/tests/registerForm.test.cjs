@@ -298,3 +298,35 @@ test("temporary network failure in the same active session falls back to JWT use
   assert.deepEqual(env401.setUserCalls, []);
   assert.deepEqual(env401.routes, []);
 });
+
+test("register uses user from AuthPayload directly without calling get_me", async () => {
+  const token = makeJwt({ sub: "15", unique_name: "ivan_petrov" });
+  const session = { sessionId: "sess-direct", signedIn: true };
+  const payloadUser = {
+    id: "15",
+    login: "ivan_petrov",
+    name: "Иван Петров",
+    role: "User",
+    isTelegramLinked: false,
+    avatarSeed: "seed-15",
+    avatarUrl: null,
+  };
+  let getMeCalled = false;
+
+  const env = setupForm({
+    registerImpl: async () => ({ accessToken: token, user: payloadUser }),
+    getMeImpl: async () => {
+      getMeCalled = true;
+      throw new Error("get_me should not be called");
+    },
+    readSessionImpl: () => session,
+    tokenUserImpl: () => {
+      throw new Error("token decode should not be called");
+    },
+  });
+
+  await env.submit();
+  assert.equal(getMeCalled, false);
+  assert.deepEqual(env.setUserCalls, [payloadUser]);
+  assert.deepEqual(env.routes, ["/"]);
+});

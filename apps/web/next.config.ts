@@ -5,7 +5,6 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["192.168.11.32", "192.168.31.184"],
   experimental: {
     useTypeScriptCli: true,
-    optimizePackageImports: ["framer-motion"],
   },
 };
 

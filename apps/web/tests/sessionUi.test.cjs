@@ -63,7 +63,10 @@ const user = (id, overrides = {}) => ({
 
 // The provider reads the session through authApi: an id that changes with every login and
 // logout, a signed-in flag, and an access token that comes from the refresh cookie.
-async function providerHarness(initialId = 1) {
+async function providerHarness(
+  initialId = 1,
+  { hydrateFromRefresh = false, sessionAuthImpl } = {},
+) {
   const harness = createHookHarness();
   const values = new Map();
   const requests = [];
@@ -109,6 +112,26 @@ async function providerHarness(initialId = 1) {
               }),
               getAccessToken: async () =>
                 values.get("auth_signed_in") === "1" ? jwt(currentId) : null,
+              ...(sessionAuthImpl
+                ? {
+                    getSessionAuth: () =>
+                      sessionAuthImpl({ values, currentId, localStorage }),
+                  }
+                : hydrateFromRefresh
+                  ? {
+                      getSessionAuth: async () =>
+                        values.get("auth_signed_in") === "1"
+                          ? {
+                              accessToken: jwt(currentId),
+                              user: {
+                                ...user(currentId),
+                                id: String(currentId),
+                                avatarUrl: `/avatars/${currentId}.webp`,
+                              },
+                            }
+                          : null,
+                    }
+                  : {}),
               clearSession: () => saveSession(null, "logged-out"),
               logout: async () => saveSession(null, "logged-out"),
             },
@@ -304,4 +327,68 @@ test("temporary me failure preserves the current login without leaving loading s
   assert.equal(harness.view.isLoading, false);
   assert.equal(harness.localStorage.getItem("auth_signed_in"), "1");
   harness.unmount();
+});
+
+test("refreshToken user snapshot finishes page load and account switch in 1 RTT without get_me", async () => {
+  const harness = await providerHarness(1, { hydrateFromRefresh: true });
+  assert.equal(harness.subtreeKey, "initial");
+  assert.equal(harness.requests.length, 0);
+  assert.equal(harness.view.isLoading, false);
+  assert.equal(harness.view.user.id, "1");
+  assert.equal(harness.view.user.name, "Fresh 1");
+  assert.equal(harness.view.user.avatarUrl, "/avatars/1.webp");
+
+  const oldKey = harness.subtreeKey;
+  harness.saveSession(2);
+  await harness.storage();
+  assert.notEqual(harness.subtreeKey, oldKey);
+  assert.equal(harness.requests.length, 0);
+  assert.equal(harness.view.isLoading, false);
+  assert.equal(harness.view.user.id, "2");
+  assert.equal(harness.view.user.avatarUrl, "/avatars/2.webp");
+  harness.unmount();
+});
+
+test("rejected getSessionAuth clears auth without storage event and stale refresh cannot overwrite new account", async () => {
+  // Case A: refresh rejects and clears auth_signed_in in this tab (no storage event)
+  const rejectedHarness = await providerHarness(1, {
+    sessionAuthImpl: async ({ localStorage }) => {
+      localStorage.removeItem("auth_signed_in");
+      return null;
+    },
+  });
+  assert.equal(rejectedHarness.requests.length, 0);
+  assert.equal(rejectedHarness.view.user, null);
+  assert.equal(rejectedHarness.view.isLoading, false);
+  rejectedHarness.unmount();
+
+  // Case B: stale getSessionAuth from account 1 resolves after account 2 already loaded
+  const gates = [];
+  const raceHarness = await providerHarness(1, {
+    sessionAuthImpl: () => {
+      const gate = deferred();
+      gates.push(gate);
+      return gate.promise;
+    },
+  });
+  assert.equal(raceHarness.view.isLoading, true);
+  raceHarness.saveSession(2);
+  await raceHarness.storage();
+  gates[1].resolve({
+    accessToken: jwt(2),
+    user: { ...user(2), id: "2", avatarUrl: "/avatars/2.webp" },
+  });
+  await raceHarness.settle();
+  assert.equal(raceHarness.view.user.id, "2");
+  assert.equal(raceHarness.view.isLoading, false);
+
+  gates[0].resolve({
+    accessToken: jwt(1),
+    user: { ...user(1), id: "1", avatarUrl: "/avatars/1.webp" },
+  });
+  await raceHarness.settle();
+  assert.equal(raceHarness.view.user.id, "2");
+  assert.equal(raceHarness.view.user.avatarUrl, "/avatars/2.webp");
+  assert.equal(raceHarness.requests.length, 0);
+  raceHarness.unmount();
 });

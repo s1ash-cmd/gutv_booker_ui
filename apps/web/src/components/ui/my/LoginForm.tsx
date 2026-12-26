@@ -89,17 +89,19 @@ export function LoginForm() {
       const login = formData.get("login") as string;
       const password = formData.get("password") as string;
 
-      await authApi.login(login, password);
-      const authenticatedUser = await userApi.get_me();
-      setUser({
-        id: String(authenticatedUser.id),
-        login: authenticatedUser.login,
-        name: authenticatedUser.name,
-        role: authenticatedUser.role,
-        isTelegramLinked: authenticatedUser.isTelegramLinked,
-        avatarSeed: authenticatedUser.avatarSeed,
-        avatarUrl: authenticatedUser.avatarUrl,
-      });
+      const auth = await authApi.login(login, password);
+      const authenticatedUser =
+        auth.user ??
+        (await userApi.get_me().then((profile) => ({
+          id: String(profile.id),
+          login: profile.login,
+          name: profile.name,
+          role: profile.role,
+          isTelegramLinked: profile.isTelegramLinked,
+          avatarSeed: profile.avatarSeed,
+          avatarUrl: profile.avatarUrl,
+        })));
+      setUser(authenticatedUser);
 
       const next = new URLSearchParams(window.location.search).get("next");
       router.push(getSafeNextPath(next));

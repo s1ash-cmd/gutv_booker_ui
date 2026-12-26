@@ -151,37 +151,44 @@ export function RegisterForm() {
         return;
       }
 
-      try {
-        const registeredUser = await userApi.get_me();
-        if (
-          !isSameActiveAuthSession(registeredSession, authApi.readSession())
-        ) {
-          return;
+      if (auth.user) {
+        setUser(auth.user);
+      } else {
+        try {
+          const registeredUser = await userApi.get_me();
+          if (
+            !isSameActiveAuthSession(registeredSession, authApi.readSession())
+          ) {
+            return;
+          }
+          setUser({
+            id: String(registeredUser.id),
+            login: registeredUser.login,
+            name: registeredUser.name,
+            role: registeredUser.role,
+            isTelegramLinked: registeredUser.isTelegramLinked,
+            avatarSeed: registeredUser.avatarSeed,
+            avatarUrl: registeredUser.avatarUrl,
+          });
+        } catch (profileError) {
+          // Restore from the issued JWT ONLY when the registered session is still active
+          // and get_me failed due to a transient network/server error (never after logout,
+          // account switch, SessionChangedError, or auth rejection).
+          if (
+            !isSameActiveAuthSession(
+              registeredSession,
+              authApi.readSession(),
+            ) ||
+            !isTemporaryProfileError(profileError)
+          ) {
+            return;
+          }
+          const tokenUser = userFromAccessToken(auth.accessToken);
+          if (!tokenUser) {
+            return;
+          }
+          setUser(tokenUser);
         }
-        setUser({
-          id: String(registeredUser.id),
-          login: registeredUser.login,
-          name: registeredUser.name,
-          role: registeredUser.role,
-          isTelegramLinked: registeredUser.isTelegramLinked,
-          avatarSeed: registeredUser.avatarSeed,
-          avatarUrl: registeredUser.avatarUrl,
-        });
-      } catch (profileError) {
-        // Restore from the issued JWT ONLY when the registered session is still active
-        // and get_me failed due to a transient network/server error (never after logout,
-        // account switch, SessionChangedError, or auth rejection).
-        if (
-          !isSameActiveAuthSession(registeredSession, authApi.readSession()) ||
-          !isTemporaryProfileError(profileError)
-        ) {
-          return;
-        }
-        const tokenUser = userFromAccessToken(auth.accessToken);
-        if (!tokenUser) {
-          return;
-        }
-        setUser(tokenUser);
       }
 
       if (!isSameActiveAuthSession(registeredSession, authApi.readSession())) {
