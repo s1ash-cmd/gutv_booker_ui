@@ -121,7 +121,7 @@
   --success: #4ade80;
   --booking-pending-text: #facc15;
   --booking-approved-text: #4ade80;
-  --booking-completed-text: #60a5fa;
+  --booking-completed-text: oklch(0.74 0.15 266);
   --background: oklch(0.141 0.005 285.823);
   --foreground: oklch(0.985 0 0);
 
@@ -133,7 +133,7 @@
 
   --primary: oklch(0.42 0.18 266);
   --primary-foreground: oklch(0.97 0.014 254.604);
-  --primary-text: oklch(0.75 0.14 255);
+  --primary-text: oklch(0.74 0.15 266);
 
   --secondary: oklch(0.274 0.006 286.033);
   --secondary-foreground: oklch(0.985 0 0);
@@ -158,7 +158,7 @@
 
   --sidebar: oklch(0.21 0.006 285.885);
   --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.623 0.214 259.815);
+  --sidebar-primary: oklch(0.623 0.214 266);
   --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
   --sidebar-accent: oklch(0.274 0.006 286.033);
   --sidebar-accent-foreground: oklch(0.985 0 0);
