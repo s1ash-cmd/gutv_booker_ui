@@ -131,8 +131,8 @@
   --popover: oklch(0.21 0.006 285.885);
   --popover-foreground: oklch(0.985 0 0);
 
-  --primary: oklch(0.59 0.21 265);
-  --primary-foreground: oklch(0.985 0.004 254.604);
+  --primary: oklch(0.42 0.18 266);
+  --primary-foreground: oklch(0.97 0.014 254.604);
   --primary-text: var(--primary);
 
   --secondary: oklch(0.274 0.006 286.033);
