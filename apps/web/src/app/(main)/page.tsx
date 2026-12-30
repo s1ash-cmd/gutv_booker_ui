@@ -21,6 +21,7 @@ import {
 } from "@/app/models/equipment/equipment";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { CatalogDates } from "@/components/equipment/CatalogDates";
+import { staggerStyle } from "@/components/motion/MotionPrimitives";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -110,6 +111,7 @@ type IndexedCatalogEntry = {
 };
 
 const CatalogModelCard = memo(function CatalogModelCard({
+  index,
   entry,
   free,
   quantity,
@@ -119,6 +121,7 @@ const CatalogModelCard = memo(function CatalogModelCard({
   unavailable,
   onSelect,
 }: {
+  index: number;
   entry: IndexedCatalogEntry;
   free: number | undefined;
   quantity: number;
@@ -134,7 +137,10 @@ const CatalogModelCard = memo(function CatalogModelCard({
   );
 
   return (
-    <div className="relative bg-card/85 border border-border/50 rounded-2xl p-3 sm:p-5 overflow-hidden hover:bg-card transition-colors group flex flex-col [content-visibility:auto] [contain-intrinsic-size:auto_320px]">
+    <div
+      style={staggerStyle(index)}
+      className="design-stagger-item relative bg-card/85 border border-border/50 rounded-2xl p-3 sm:p-5 overflow-hidden hover:bg-card hover:-translate-y-0.5 hover:border-border hover:shadow-[var(--surface-shadow-hover)] transition-[translate,transform,background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 group flex flex-col [content-visibility:auto] [contain-intrinsic-size:auto_320px]"
+    >
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-12 -right-12 size-44 rounded-full bg-[radial-gradient(circle,color-mix(in_oklab,var(--primary)_9%,transparent)_0%,transparent_72%)] opacity-75 transition-opacity duration-300 group-hover:opacity-100"
@@ -379,6 +385,7 @@ export default function HomePage() {
   const handleSelectModel = useCallback((model: CatalogModel) => {
     void selectRef.current(model);
   }, []);
+  const totalCartItems = getTotalItems();
 
   return (
     <main className="bg-background px-4 py-6">
@@ -480,13 +487,21 @@ export default function HomePage() {
               </Button>
             )}
 
-            {canUseBooking && getTotalItems() > 0 && (
+            {canUseBooking && totalCartItems > 0 && (
               <Button
                 onClick={() => router.push("/cart")}
                 className="whitespace-nowrap"
               >
                 <ShoppingCart className="w-4 h-4 mr-2" />
-                Бронирование ({getTotalItems()})
+                <span>
+                  Бронирование{" "}
+                  <span
+                    key={totalCartItems}
+                    className="design-count-pop inline-block"
+                  >
+                    ({totalCartItems})
+                  </span>
+                </span>
               </Button>
             )}
 
@@ -604,7 +619,7 @@ export default function HomePage() {
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
-            {sortedEntries.map((entry) => {
+            {sortedEntries.map((entry, index) => {
               const modelId = entry.model.id;
               const quantity = cart[modelId]?.selectedItemIds.length || 0;
               const free = counts ? (counts.get(modelId) ?? 0) : undefined;
@@ -613,6 +628,7 @@ export default function HomePage() {
               return (
                 <CatalogModelCard
                   key={modelId}
+                  index={index}
                   entry={entry}
                   free={free}
                   quantity={quantity}

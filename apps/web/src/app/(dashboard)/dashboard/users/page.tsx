@@ -11,6 +11,10 @@ import type {
 import { AdminOnly } from "@/components/AdminOnly";
 import { BookingPagination } from "@/components/BookingPagination";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import {
+  staggerStyle,
+  useSlidingIndicator,
+} from "@/components/motion/MotionPrimitives";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -93,19 +97,22 @@ function UserListRow({
   user,
   isSelf,
   roninBusy,
+  index,
   onToggleRonin,
 }: {
   user: UserResponseDto;
   isSelf: boolean;
   roninBusy: boolean;
+  index: number;
   onToggleRonin: (user: UserResponseDto) => void;
 }) {
   const prefetchHandlers = useHoverPrefetch(() => prefetchUserDetail(user.id));
 
   return (
     <li
+      style={staggerStyle(index)}
       className={cn(
-        "relative flex min-h-14 items-center gap-3 px-4 py-2 transition-colors focus-within:bg-secondary/50 hover:bg-secondary/50",
+        "design-stagger-item group relative flex min-h-14 items-center gap-3 px-4 py-2 transition-colors duration-200 focus-within:bg-secondary/50 hover:bg-secondary/50",
         columns,
       )}
     >
@@ -162,7 +169,7 @@ function UserListRow({
       <span className="hidden md:block">{user.banned && <StatusLabel />}</span>
       <ChevronRight
         aria-hidden="true"
-        className="size-4 shrink-0 text-muted-foreground"
+        className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:text-foreground"
       />
     </li>
   );
@@ -188,6 +195,9 @@ function UsersList() {
   const [page, setPage] = useState(1);
   const [roninBusyId, setRoninBusyId] = useState<number | null>(null);
   const latestRequest = useRef(0);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const { style: tabIndicatorStyle, visible: tabIndicatorVisible } =
+    useSlidingIndicator(tabsRef, `${tab}:${result.counts.all}`);
 
   // The server searches and pages; typing waits for a pause before asking it.
   useEffect(() => {
@@ -283,7 +293,9 @@ function UsersList() {
     <div className="bg-background px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:pb-6">
       <div className="mx-auto max-w-5xl">
         <div className="mb-4">
-          <h1 className="text-xl font-bold sm:text-2xl">Пользователи</h1>
+          <h1 className="design-headline-reveal text-xl font-bold sm:text-2xl">
+            Пользователи
+          </h1>
           {!loading && (
             <p className="text-sm text-muted-foreground">
               {counts.all} {peopleForms[peoplePluralRules.select(counts.all)]}
@@ -306,32 +318,47 @@ function UsersList() {
               className="bg-card pl-9"
             />
           </div>
-          <div
-            role="tablist"
-            aria-label="Фильтр по роли"
-            className="flex shrink-0 gap-0.5 overflow-x-auto rounded-lg border border-border bg-card p-[3px]"
-          >
-            {tabs.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === item.id}
-                onClick={() => {
-                  setTab(item.id);
-                  setPage(1);
-                }}
-                className={cn(
-                  "shrink-0 rounded-md px-2.5 py-1 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-primary",
-                  tab === item.id
-                    ? "bg-secondary text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {item.label}
-                <span className="ml-1 opacity-60">{counts[item.id]}</span>
-              </button>
-            ))}
+          <div className="shrink-0 overflow-x-auto rounded-lg border border-border bg-card p-[3px]">
+            <div
+              ref={tabsRef}
+              role="tablist"
+              aria-label="Фильтр по роли"
+              className="relative inline-flex min-w-full gap-0.5 sm:min-w-0"
+            >
+              <span
+                aria-hidden="true"
+                style={tabIndicatorStyle}
+                className="pointer-events-none absolute top-0 left-0 rounded-md bg-secondary transition-[transform,width,height,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              />
+              {tabs.map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-active={active}
+                    onClick={() => {
+                      setTab(item.id);
+                      setPage(1);
+                    }}
+                    className={cn(
+                      "relative z-10 shrink-0 cursor-pointer rounded-md px-2.5 py-1 text-sm whitespace-nowrap transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-primary",
+                      active
+                        ? cn(
+                            "text-foreground",
+                            !tabIndicatorVisible && "bg-secondary",
+                          )
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {item.label}
+                    <span className="ml-1 opacity-60">{counts[item.id]}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -356,7 +383,7 @@ function UsersList() {
                 setSortOrder((current) => (current === "asc" ? "desc" : "asc"));
                 setPage(1);
               }}
-              className="inline-flex items-center gap-1 justify-self-start hover:text-foreground"
+              className="inline-flex cursor-pointer items-center gap-1 justify-self-start transition-colors duration-200 hover:text-foreground"
               aria-label={
                 sortOrder === "asc"
                   ? "Сортировать имена в обратном порядке"
@@ -384,10 +411,11 @@ function UsersList() {
             </p>
           ) : (
             <ul className="divide-y divide-border">
-              {visibleUsers.map((user) => (
+              {visibleUsers.map((user, index) => (
                 <UserListRow
                   key={user.id}
                   user={user}
+                  index={index}
                   isSelf={me?.id === String(user.id)}
                   roninBusy={roninBusyId === user.id}
                   onToggleRonin={(target) => void toggleRonin(target)}

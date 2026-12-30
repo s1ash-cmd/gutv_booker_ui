@@ -10,16 +10,18 @@ import { BrandLogo } from "@/components/layout/BrandLogo";
 import type { HeaderUserMenuProps } from "@/components/layout/HeaderUserMenu";
 import { MobileMenu } from "@/components/layout/MobileMenu";
 import {
+  getActiveHref,
   getInitials,
-  isCurrentPath,
   NAV_ITEMS,
 } from "@/components/layout/navigation";
+import { useSlidingIndicator } from "@/components/motion/MotionPrimitives";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCartCore } from "@/contexts/CartContext";
 import { getAvatarUrl } from "@/lib/avatar";
 import { canBookEquipment, isAdminRole } from "@/lib/roles";
+import { runThemeToggleTransition } from "@/lib/themeTransition";
 import { cn } from "@/lib/utils";
 
 let cachedUserMenu: ComponentType<HeaderUserMenuProps> | null = null;
@@ -54,8 +56,16 @@ export function Header() {
   const [UserMenu, setUserMenu] =
     useState<ComponentType<HeaderUserMenuProps> | null>(null);
   const [menuOpenOnMount, setMenuOpenOnMount] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
   const authActiveRef = useRef(Boolean(isAuth && user));
   authActiveRef.current = Boolean(isAuth && user);
+
+  const activeNavHref = getActiveHref(
+    pathname ?? "",
+    NAV_ITEMS.map((item) => item.href),
+  );
+  const { style: navIndicatorStyle, visible: navIndicatorVisible } =
+    useSlidingIndicator(navRef, activeNavHref);
 
   useEffect(() => {
     if (!isAuth || !user) {
@@ -105,18 +115,31 @@ export function Header() {
             </span>
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-1">
+          <nav
+            ref={navRef}
+            aria-label="Основная навигация"
+            className="relative hidden lg:flex items-center gap-1"
+          >
+            <span
+              aria-hidden="true"
+              style={navIndicatorStyle}
+              className="pointer-events-none absolute top-0 left-0 rounded-lg bg-secondary transition-[transform,width,height,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            />
             {NAV_ITEMS.map((item) => {
-              const isActive = isCurrentPath(pathname, item.href);
+              const isActive = activeNavHref === item.href;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  data-active={isActive ? "true" : undefined}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "relative px-3 py-1.5 text-sm font-medium rounded-lg transition-colors duration-200",
+                    "relative z-10 px-3 py-1.5 text-sm font-medium rounded-lg transition-colors duration-200",
                     isActive
-                      ? "text-foreground bg-secondary"
+                      ? cn(
+                          "text-foreground",
+                          !navIndicatorVisible && "bg-secondary",
+                        )
                       : "text-muted-foreground hover:text-foreground hover:bg-secondary/50",
                   )}
                 >
@@ -150,7 +173,10 @@ export function Header() {
                     #{editingBookingId}
                   </span>
                   {totalCartItems > 0 && (
-                    <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold leading-none text-primary-foreground tabular-nums">
+                    <span
+                      key={totalCartItems}
+                      className="design-count-pop inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold leading-none text-primary-foreground tabular-nums"
+                    >
                       {totalCartItems > 99 ? "99+" : totalCartItems}
                     </span>
                   )}
@@ -176,7 +202,10 @@ export function Header() {
                     aria-hidden="true"
                   />
                   {totalCartItems > 0 && (
-                    <span className="pointer-events-none absolute -top-0.5 -right-0.5 flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none text-primary-foreground tabular-nums shadow-xs">
+                    <span
+                      key={totalCartItems}
+                      className="design-count-pop pointer-events-none absolute -top-0.5 -right-0.5 flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none text-primary-foreground tabular-nums shadow-xs"
+                    >
                       {totalCartItems > 99 ? "99+" : totalCartItems}
                     </span>
                   )}
@@ -198,12 +227,19 @@ export function Header() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => setTheme(currentTheme === "dark" ? "light" : "dark")}
+            onClick={(event) => {
+              const next = currentTheme === "dark" ? "light" : "dark";
+              runThemeToggleTransition({
+                next,
+                setTheme,
+                triggerEl: event.currentTarget,
+              });
+            }}
             className="relative hover:bg-secondary/50"
             aria-label="Переключить тему"
           >
-            <Sun className="h-[1.1rem] w-[1.1rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-            <Moon className="absolute h-[1.1rem] w-[1.1rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+            <Sun className="h-[1.1rem] w-[1.1rem] rotate-0 scale-100 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:-rotate-90 dark:scale-0" />
+            <Moon className="absolute h-[1.1rem] w-[1.1rem] rotate-90 scale-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:rotate-0 dark:scale-100" />
           </Button>
 
           {isLoading ? (

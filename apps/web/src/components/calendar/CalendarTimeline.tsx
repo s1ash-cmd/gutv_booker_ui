@@ -4,7 +4,14 @@ import { addDays, addWeeks, format, startOfDay, startOfWeek } from "date-fns";
 import { ru } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Filter, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { BookingCalendarItemDto } from "@/app/models/booking/booking";
 import { CalendarBookingCard } from "@/components/calendar/CalendarBookingCard";
 import {
@@ -37,6 +44,7 @@ import { equipmentApi } from "@/lib/equipmentApi";
 import { scheduleIdleTask } from "@/lib/prefetch";
 import { queryCache } from "@/lib/queryCache";
 import { getErrorMessage } from "@/lib/userFacingMessages";
+import { cn } from "@/lib/utils";
 
 const CALENDAR_CACHE_TTL_MS = 20_000;
 const categoryCollator = new Intl.Collator("ru");
@@ -78,6 +86,11 @@ export function CalendarTimeline() {
   const router = useRouter();
   const { isAuth, isLoading } = useAuth();
   const [day, setDay] = useState(() => startOfDay(new Date()));
+  const [weekSlide, setWeekSlide] = useState<{
+    dir: "next" | "prev";
+    seq: number;
+  } | null>(null);
+  const timelineStageRef = useRef<HTMLDivElement>(null);
   const bookingDetails = useRef<HTMLElement>(null);
   const showMobileDetails = useIsMobile();
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -101,6 +114,18 @@ export function CalendarTimeline() {
     () => computeWeekRange(weekStartMs),
     [weekStartMs],
   );
+
+  // Trigger directional week slide animation on the wrapper without unmounting EquipmentWeek
+  // so EquipmentWeek keeps its internal scroll position ref across week changes.
+  useLayoutEffect(() => {
+    const el = timelineStageRef.current;
+    if (!el || !weekSlide) return;
+    const cls =
+      weekSlide.dir === "next" ? "design-slide-next" : "design-slide-prev";
+    el.classList.remove("design-slide-next", "design-slide-prev");
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }, [weekSlide]);
 
   function prefetchWeekForDate(targetDay: Date) {
     if (!isAuth) return;
@@ -362,9 +387,22 @@ export function CalendarTimeline() {
   }, [showMobileDetails, selected]);
 
   function changeDay(nextDay: Date) {
+    const nextWeekMs = weekStart(nextDay).getTime();
+    if (nextWeekMs > weekStartMs) {
+      setWeekSlide((prev) => ({ dir: "next", seq: (prev?.seq ?? 0) + 1 }));
+    } else if (nextWeekMs < weekStartMs) {
+      setWeekSlide((prev) => ({ dir: "prev", seq: (prev?.seq ?? 0) + 1 }));
+    }
     setDay(nextDay);
     setSelectedId(null);
   }
+
+  const intervalSlideClass =
+    weekSlide?.dir === "next"
+      ? "design-slide-next"
+      : weekSlide?.dir === "prev"
+        ? "design-slide-prev"
+        : undefined;
 
   if (!isAuth) {
     return (
@@ -376,7 +414,7 @@ export function CalendarTimeline() {
     <main className="bg-background px-4 pt-4 pb-6 md:pt-5">
       <div className="mx-auto max-w-6xl space-y-4 md:space-y-5">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <h1 className="text-2xl font-bold md:text-3xl">
+          <h1 className="design-headline-reveal text-2xl font-bold md:text-3xl">
             Календарь бронирований
           </h1>
           <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2 md:flex">
@@ -390,7 +428,13 @@ export function CalendarTimeline() {
             >
               <ChevronLeft />
             </Button>
-            <span className="text-center text-sm font-semibold md:min-w-28">
+            <span
+              key={weekStartMs}
+              className={cn(
+                "text-center text-sm font-semibold md:min-w-28",
+                intervalSlideClass,
+              )}
+            >
               {interval}
             </span>
             <Button
@@ -504,41 +548,56 @@ export function CalendarTimeline() {
               Нажмите на полосу, чтобы открыть бронь.
             </p>
             <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-              <EquipmentWeek
-                days={timelineDays}
-                busy={keepTimeline && loading}
-                emptyMessage={
-                  onlyBooked
-                    ? "На этой неделе нет броней для выбранной техники."
-                    : "Техника не найдена."
-                }
-                units={visibleUnits}
-                bookings={filtered}
-                compact={false}
-                categoryLabels={categories}
-                selectedId={selected?.id ?? null}
-                onSelect={setSelectedId}
-              />
+              <div
+                ref={timelineStageRef}
+                onAnimationEnd={(event) => {
+                  if (event.target === event.currentTarget) {
+                    event.currentTarget.classList.remove(
+                      "design-slide-next",
+                      "design-slide-prev",
+                    );
+                  }
+                }}
+                className="min-w-0"
+              >
+                <EquipmentWeek
+                  days={timelineDays}
+                  busy={keepTimeline && loading}
+                  emptyMessage={
+                    onlyBooked
+                      ? "На этой неделе нет броней для выбранной техники."
+                      : "Техника не найдена."
+                  }
+                  units={visibleUnits}
+                  bookings={filtered}
+                  compact={false}
+                  categoryLabels={categories}
+                  selectedId={selected?.id ?? null}
+                  onSelect={setSelectedId}
+                />
+              </div>
               {selected && !showMobileDetails && (
                 <aside
                   ref={bookingDetails}
                   aria-label="Детали брони"
                   className="rounded-xl border border-border bg-card p-4"
                 >
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <h2 className="font-semibold">Детали брони</h2>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setSelectedId(null)}
-                    >
-                      Закрыть
-                    </Button>
+                  <div key={selected.id} className="design-stagger-item">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <h2 className="font-semibold">Детали брони</h2>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setSelectedId(null)}
+                      >
+                        Закрыть
+                      </Button>
+                    </div>
+                    <CalendarBookingCard
+                      booking={selected}
+                      period={formatBookingPeriod(selected)}
+                    />
                   </div>
-                  <CalendarBookingCard
-                    booking={selected}
-                    period={formatBookingPeriod(selected)}
-                  />
                 </aside>
               )}
               {showMobileDetails && (

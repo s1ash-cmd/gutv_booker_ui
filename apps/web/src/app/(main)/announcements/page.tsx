@@ -12,6 +12,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import { staggerStyle } from "@/components/motion/MotionPrimitives";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,7 +34,7 @@ import {
 } from "@/lib/api";
 import { formatStudioDateTime } from "@/lib/dateFormat";
 import { queryCache } from "@/lib/queryCache";
-import { randomId } from "@/lib/utils";
+import { cn, randomId } from "@/lib/utils";
 
 const PhotoPicker = dynamic(
   () =>
@@ -258,7 +259,9 @@ export default function AnnouncementsPage() {
     <main className="container mx-auto w-full max-w-4xl min-w-0 px-4 py-8 md:px-8 md:py-12">
       <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Объявления</h1>
+          <h1 className="design-headline-reveal text-3xl font-bold tracking-tight">
+            Объявления
+          </h1>
         </div>
         {isAuth && (
           <div className="flex flex-wrap gap-2">
@@ -269,7 +272,7 @@ export default function AnnouncementsPage() {
               disabled={loading}
               onClick={() => setRevision((value) => value + 1)}
             >
-              <RefreshCw className="size-4" />
+              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
             </Button>
             {user?.role === "Admin" && (
               <Button
@@ -286,7 +289,7 @@ export default function AnnouncementsPage() {
       </div>
 
       {!isAuth ? (
-        <div className="rounded-xl border bg-card p-8 text-center">
+        <div className="design-stagger-item rounded-xl border bg-card p-8 text-center">
           <p className="mb-4 text-muted-foreground">
             Войдите, чтобы читать объявления студии.
           </p>
@@ -297,14 +300,14 @@ export default function AnnouncementsPage() {
       ) : (
         <>
           {success && (
-            <output className="mb-6 block rounded-lg border border-primary/30 bg-primary/5 p-4 text-sm">
+            <output className="design-stagger-item mb-6 block rounded-lg border border-primary/30 bg-primary/5 p-4 text-sm">
               {success}
             </output>
           )}
           {user?.role === "Admin" && formOpen && (
             <section
               aria-label="Новое объявление"
-              className="mb-8 rounded-xl border bg-card p-5 md:p-6"
+              className="design-stagger-item mb-8 rounded-xl border bg-card p-5 md:p-6"
             >
               <h2 className="mb-4 text-lg font-semibold">
                 {preview ? "Предпросмотр объявления" : "Новое объявление"}
@@ -474,10 +477,11 @@ export default function AnnouncementsPage() {
                   Пока нет объявлений.
                 </div>
               )}
-              {items.map((item) => (
+              {items.map((item, index) => (
                 <article
                   key={item.id}
-                  className="min-w-0 rounded-xl border bg-card p-5 md:p-6"
+                  style={staggerStyle(index)}
+                  className="design-stagger-item min-w-0 rounded-xl border bg-card p-5 transition-[border-color,box-shadow] duration-200 hover:border-border/80 md:p-6"
                 >
                   <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -631,7 +635,7 @@ function AnnouncementPhoto({
         alt={title}
         loading="lazy"
         decoding="async"
-        className="max-h-[32rem] w-auto max-w-full rounded-lg object-contain"
+        className="max-h-[32rem] w-auto max-w-full rounded-lg object-contain transition-opacity duration-200 hover:opacity-95"
       />
     </a>
   );

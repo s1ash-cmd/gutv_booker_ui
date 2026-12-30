@@ -1,14 +1,19 @@
 import { Ban } from "lucide-react";
+import type { CSSProperties } from "react";
+
+function staggerStyle(index: number): CSSProperties {
+  return { "--stagger-i": index } as CSSProperties;
+}
 
 export default function RulesPage() {
   return (
     <main className="min-h-screen bg-background px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
-      <div className="max-w-4xl mx-auto bg-card rounded-lg shadow-md p-8 pb-2 border border-border">
-        <h1 className="text-3xl font-bold text-card-foreground mb-6">
+      <div className="design-stagger-item max-w-4xl mx-auto bg-card rounded-lg shadow-md p-8 pb-2 border border-border">
+        <h1 className="design-headline-reveal text-3xl font-bold text-card-foreground mb-6">
           Правила бронирования оборудования студии GUtv
         </h1>
 
-        <section className="mb-8">
+        <section style={staggerStyle(0)} className="design-stagger-item mb-8">
           <h2 className="text-2xl font-semibold text-card-foreground mb-4">
             Требования для доступа
           </h2>
@@ -21,7 +26,7 @@ export default function RulesPage() {
           </div>
         </section>
 
-        <section className="mb-8">
+        <section style={staggerStyle(1)} className="design-stagger-item mb-8">
           <h2 className="text-2xl font-semibold text-card-foreground mb-4">
             Порядок бронирования
           </h2>
@@ -40,7 +45,7 @@ export default function RulesPage() {
           </ul>
         </section>
 
-        <section className="mb-8">
+        <section style={staggerStyle(2)} className="design-stagger-item mb-8">
           <h2 className="text-2xl font-semibold text-card-foreground mb-4">
             Получение и возврат оборудования
           </h2>
@@ -86,7 +91,7 @@ export default function RulesPage() {
           </div>
         </section>
 
-        <section className="mb-8">
+        <section style={staggerStyle(3)} className="design-stagger-item mb-8">
           <h2 className="text-2xl font-semibold text-card-foreground mb-4">
             Срочное бронирование
           </h2>
@@ -96,7 +101,7 @@ export default function RulesPage() {
           </p>
         </section>
 
-        <section className="mb-8">
+        <section style={staggerStyle(4)} className="design-stagger-item mb-8">
           <h2 className="text-2xl font-semibold text-card-foreground mb-4">
             Штрафы и наказания
           </h2>

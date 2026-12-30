@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import type { EquipmentCategory } from "@/app/models/equipment/equipment";
 import { AdminOnly } from "@/components/AdminOnly";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import { staggerStyle } from "@/components/motion/MotionPrimitives";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -204,7 +205,7 @@ function CreateEquipmentForm() {
             <ChevronLeft className="w-4 h-4" />
           </Button>
           <div>
-            <h1 className="text-2xl lg:text-3xl font-bold">
+            <h1 className="design-headline-reveal text-2xl lg:text-3xl font-bold">
               Создание оборудования
             </h1>
             <p className="text-sm text-muted-foreground">
@@ -215,7 +216,7 @@ function CreateEquipmentForm() {
 
         <form
           onSubmit={handleSubmit}
-          className="bg-card border border-border rounded-xl p-6 space-y-6"
+          className="design-stagger-item bg-card border border-border rounded-xl p-6 space-y-6"
         >
           {errors.form && <ErrorMessage message={errors.form} />}
 
@@ -363,7 +364,8 @@ function CreateEquipmentForm() {
                 {attributes.map((attr, index) => (
                   <div
                     key={attr.id}
-                    className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start"
+                    style={staggerStyle(index)}
+                    className="design-stagger-item grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start"
                   >
                     <div className="flex-1 space-y-2">
                       <Input

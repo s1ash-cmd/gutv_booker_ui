@@ -25,7 +25,7 @@ export function ProfileHeader({
 }) {
   const subtitle = [`@${user.login}`, ...(details ?? [])];
   return (
-    <header className="mb-8 flex items-center gap-4 sm:gap-5">
+    <header className="design-stagger-item mb-8 flex items-center gap-4 sm:gap-5">
       {backHref && (
         <Button asChild variant="ghost" size="icon" className="shrink-0">
           <Link
@@ -59,7 +59,9 @@ export function ProfileHeader({
         </AvatarFallback>
       </Avatar>
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-2xl font-bold sm:text-3xl">{user.name}</h1>
+        <h1 className="design-headline-reveal truncate text-2xl font-bold sm:text-3xl">
+          {user.name}
+        </h1>
         <p className="mt-0.5 truncate text-sm text-muted-foreground sm:text-base">
           {subtitle.join(" · ")}
         </p>

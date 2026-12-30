@@ -8,9 +8,13 @@ import {
   Search,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BookingPagination } from "@/components/BookingPagination";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import {
+  staggerStyle,
+  useSlidingIndicator,
+} from "@/components/motion/MotionPrimitives";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -147,9 +151,11 @@ function BookingUserAvatar({ booking }: { booking: BookingListItem }) {
 function BookingRow({
   booking,
   showUser,
+  index,
 }: {
   booking: BookingListItem;
   showUser: boolean;
+  index: number;
 }) {
   const prefetchHandlers = useHoverPrefetch(() =>
     prefetchBookingDetail(booking.id),
@@ -161,8 +167,9 @@ function BookingRow({
   ].filter(Boolean);
   return (
     <li
+      style={staggerStyle(index)}
       className={cn(
-        "relative flex min-h-14 items-start gap-3 px-4 py-2.5 transition-colors focus-within:bg-secondary/50 hover:bg-secondary/50 md:items-center",
+        "design-stagger-item group relative flex min-h-14 items-start gap-3 px-4 py-2.5 transition-colors duration-200 focus-within:bg-secondary/50 hover:bg-secondary/50 md:items-center",
         booking.status === "Cancelled" && "opacity-70",
       )}
     >
@@ -199,7 +206,7 @@ function BookingRow({
       </span>
       <ChevronRight
         aria-hidden="true"
-        className="mt-0.5 size-4 shrink-0 text-muted-foreground md:mt-0"
+        className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:text-foreground md:mt-0"
       />
     </li>
   );
@@ -209,12 +216,14 @@ function PendingRow({
   booking,
   busy,
   disabled,
+  index,
   onApprove,
   onReject,
 }: {
   booking: BookingListItem;
   busy: boolean;
   disabled: boolean;
+  index: number;
   onApprove: () => void;
   onReject: () => void;
 }) {
@@ -222,7 +231,10 @@ function PendingRow({
     prefetchBookingDetail(booking.id),
   );
   return (
-    <li className="relative flex flex-col gap-3 px-4 py-3 transition-colors focus-within:bg-secondary/50 hover:bg-secondary/50 md:flex-row md:items-center md:gap-4">
+    <li
+      style={staggerStyle(index)}
+      className="design-stagger-item relative flex flex-col gap-3 px-4 py-3 transition-colors duration-200 focus-within:bg-secondary/50 hover:bg-secondary/50 md:flex-row md:items-center md:gap-4"
+    >
       <div className="flex min-w-0 flex-1 items-start gap-3 md:items-center">
         <BookingUserAvatar booking={booking} />
         <div className="min-w-0 flex-1">
@@ -325,10 +337,11 @@ function PendingSection({
       {error && <ErrorMessage message={error} className="mb-3" />}
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         <ul className="divide-y divide-border">
-          {data.items.map((booking) => (
+          {data.items.map((booking, index) => (
             <PendingRow
               key={booking.id}
               booking={booking}
+              index={index}
               busy={busyId === booking.id}
               disabled={busyId !== null}
               onApprove={() => void approve(booking)}
@@ -344,7 +357,7 @@ function PendingSection({
           <button
             type="button"
             onClick={onShowAll}
-            className="w-full border-t border-border px-4 py-2 text-left text-xs text-muted-foreground hover:text-foreground"
+            className="w-full cursor-pointer border-t border-border px-4 py-2 text-left text-xs text-muted-foreground transition-colors duration-200 hover:bg-secondary/40 hover:text-foreground"
           >
             Ещё {hidden} — показать все
           </button>
@@ -498,6 +511,10 @@ export function BookingsList({
     void loadBookings();
   }
 
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const { style: tabIndicatorStyle, visible: tabIndicatorVisible } =
+    useSlidingIndicator(tabsRef, selectedStatus);
+
   const hasActiveFilters = Boolean(searchQuery) || selectedStatus !== "all";
   const SortIcon = sortOrder === "createdDesc" ? ArrowDown : ArrowUp;
 
@@ -505,7 +522,7 @@ export function BookingsList({
     <div className="bg-background px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:pb-6">
       <div className="mx-auto max-w-4xl">
         <div className="mb-4">
-          <h1 className="text-xl font-bold sm:text-2xl">
+          <h1 className="design-headline-reveal text-xl font-bold sm:text-2xl">
             {isAdminView ? "Все бронирования" : "Мои бронирования"}
           </h1>
           {!loading && (
@@ -533,28 +550,43 @@ export function BookingsList({
               className="bg-card pl-9"
             />
           </div>
-          <div
-            role="tablist"
-            aria-label="Фильтр по статусу"
-            className="flex shrink-0 gap-0.5 overflow-x-auto rounded-lg border border-border bg-card p-[3px]"
-          >
-            {statusTabs.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={selectedStatus === item.id}
-                onClick={() => setSelectedStatus(item.id)}
-                className={cn(
-                  "shrink-0 rounded-md px-2.5 py-1 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-primary",
-                  selectedStatus === item.id
-                    ? "bg-secondary text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="shrink-0 overflow-x-auto rounded-lg border border-border bg-card p-[3px]">
+            <div
+              ref={tabsRef}
+              role="tablist"
+              aria-label="Фильтр по статусу"
+              className="relative inline-flex min-w-full gap-0.5 sm:min-w-0"
+            >
+              <span
+                aria-hidden="true"
+                style={tabIndicatorStyle}
+                className="pointer-events-none absolute top-0 left-0 rounded-md bg-secondary transition-[transform,width,height,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              />
+              {statusTabs.map((item) => {
+                const active = selectedStatus === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-active={active}
+                    onClick={() => setSelectedStatus(item.id)}
+                    className={cn(
+                      "relative z-10 shrink-0 cursor-pointer rounded-md px-2.5 py-1 text-sm whitespace-nowrap transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-primary",
+                      active
+                        ? cn(
+                            "text-foreground",
+                            !tabIndicatorVisible && "bg-secondary",
+                          )
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -585,7 +617,7 @@ export function BookingsList({
                     sortOrder === "createdDesc" ? "createdAsc" : "createdDesc",
                   )
                 }
-                className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+                className="inline-flex cursor-pointer items-center gap-1 text-sm text-muted-foreground transition-colors duration-200 hover:text-foreground"
               >
                 {sortOrder === "createdDesc"
                   ? "Сначала новые"
@@ -628,10 +660,11 @@ export function BookingsList({
                 </div>
               ) : (
                 <ul className="divide-y divide-border">
-                  {visibleBookings.map((booking) => (
+                  {visibleBookings.map((booking, index) => (
                     <BookingRow
                       key={booking.id}
                       booking={booking}
+                      index={index}
                       showUser={isAdminView}
                     />
                   ))}

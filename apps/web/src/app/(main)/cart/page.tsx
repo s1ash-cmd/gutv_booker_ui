@@ -19,6 +19,7 @@ import { ErrorMessage } from "@/components/ErrorMessage";
 import { BookingPeriodPicker } from "@/components/equipment/BookingPeriodPicker";
 import { categoryIcons } from "@/components/equipment/categoryIcons";
 import { InventorySelection } from "@/components/equipment/InventorySelection";
+import { staggerStyle } from "@/components/motion/MotionPrimitives";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -520,7 +521,7 @@ export default function CartPage() {
     return (
       <main className="bg-background px-4 py-6">
         <div className="max-w-4xl mx-auto">
-          <div className="text-center py-12 bg-card/30 border border-border/50 rounded-xl">
+          <div className="design-stagger-item text-center py-12 bg-card/30 border border-border/50 rounded-xl">
             <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4">
               <ShoppingCart className="w-8 h-8 text-muted-foreground" />
             </div>
@@ -545,7 +546,7 @@ export default function CartPage() {
     return (
       <main className="bg-background px-4 py-6">
         <div className="max-w-4xl mx-auto">
-          <div className="text-center py-12 bg-card/30 border border-border/50 rounded-xl">
+          <div className="design-stagger-item text-center py-12 bg-card/30 border border-border/50 rounded-xl">
             <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4">
               <ShoppingCart className="w-8 h-8 text-muted-foreground" />
             </div>
@@ -607,7 +608,7 @@ export default function CartPage() {
             Назад к каталогу
           </Button>
 
-          <div className="text-center py-12 bg-card/30 border border-border/50 rounded-xl">
+          <div className="design-stagger-item text-center py-12 bg-card/30 border border-border/50 rounded-xl">
             <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4">
               <ShoppingCart className="w-8 h-8 text-muted-foreground" />
             </div>
@@ -669,7 +670,7 @@ export default function CartPage() {
               <ChevronLeft className="w-4 h-4" />
             </Button>
             <div>
-              <h1 className="text-2xl lg:text-3xl font-bold">
+              <h1 className="design-headline-reveal text-2xl lg:text-3xl font-bold">
                 {editingBookingId
                   ? `Изменение бронирования #${editingBookingId}`
                   : "Бронирование"}
@@ -693,7 +694,7 @@ export default function CartPage() {
           </Button>
         </div>
 
-        <section className="overflow-hidden rounded-xl border border-border bg-card p-4 sm:p-6">
+        <section className="design-stagger-item overflow-hidden rounded-xl border border-border bg-card p-4 sm:p-6">
           <div className="mb-6 flex items-center gap-3">
             <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
               <Package className="size-5 text-primary" aria-hidden="true" />
@@ -714,21 +715,25 @@ export default function CartPage() {
                 </Link>
               </Button>
             ) : (
-              <span className="shrink-0 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">
+              <span
+                key={selectedUnits}
+                className="design-count-pop shrink-0 rounded-md border border-border px-2 py-1 text-xs tabular-nums text-muted-foreground"
+              >
                 {selectedUnits} ед.
               </span>
             )}
           </div>
 
           <ul className="divide-y divide-border">
-            {cartItems.map((item) => {
+            {cartItems.map((item, index) => {
               const Icon = categoryIcons[item.model.category] ?? Package;
               const itemDisabled =
                 loading || isCartUpdating || updatingItemIds.has(item.model.id);
               return (
                 <li
                   key={item.model.id}
-                  className="flex items-start gap-3 py-3.5 first:pt-0 last:pb-0"
+                  style={staggerStyle(index)}
+                  className="design-stagger-item flex items-start gap-3 py-3.5 first:pt-0 last:pb-0"
                 >
                   <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary/60 text-slate-500 dark:text-slate-300">
                     <Icon className="size-[18px]" aria-hidden="true" />
@@ -737,7 +742,7 @@ export default function CartPage() {
                     <Link
                       href={`/equipment/${item.model.id}?from=%2Fcart`}
                       prefetch={false}
-                      className="break-words text-sm font-medium hover:text-primary-text hover:underline"
+                      className="break-words text-sm font-medium transition-colors duration-150 hover:text-primary-text hover:underline"
                     >
                       {item.model.name}
                     </Link>
@@ -794,7 +799,8 @@ export default function CartPage() {
 
         <form
           onSubmit={handleSubmit}
-          className="bg-card border border-border rounded-xl p-6 space-y-4"
+          style={staggerStyle(1)}
+          className="design-stagger-item bg-card border border-border rounded-xl p-6 space-y-4"
         >
           {editingBookingId && (
             <div className="rounded-md border border-primary/20 bg-primary/5 p-3 text-sm text-foreground">

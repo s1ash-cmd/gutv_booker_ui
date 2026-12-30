@@ -38,13 +38,15 @@ const inactiveLinkClassName =
   "text-muted-foreground hover:text-foreground hover:bg-secondary/50";
 const activeLinkClassName = "bg-muted text-foreground font-medium";
 
+export type MobileMenuDrawerProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
 export function MobileMenuDrawer({
   open,
   onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+}: MobileMenuDrawerProps) {
   const pathname = usePathname();
   const { user, isAuth, logout } = useAuth();
 
@@ -67,7 +69,7 @@ export function MobileMenuDrawer({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="left"
-        className="w-[280px] sm:w-[320px] border-r border-border/50 bg-background/95 backdrop-blur-md p-0 dark:bg-card/95 data-[state=open]:duration-300 data-[state=closed]:duration-200 [&>button]:hidden"
+        className="w-[280px] sm:w-[320px] border-r border-border/50 bg-background p-0 dark:bg-card [&>button]:hidden"
       >
         <SheetHeader className="sr-only">
           <SheetTitle>Навигационное меню</SheetTitle>

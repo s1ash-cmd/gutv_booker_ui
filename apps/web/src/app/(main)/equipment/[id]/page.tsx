@@ -20,6 +20,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
 import {
   type EqItemResponseDto,
@@ -27,6 +28,7 @@ import {
 } from "@/app/models/equipment/equipment";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { EquipmentPhotos } from "@/components/equipment/EquipmentPhotos";
+import { staggerStyle } from "@/components/motion/MotionPrimitives";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
@@ -521,7 +523,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
   }
 
   return (
-    <main className="min-h-screen bg-background px-4 py-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6">
+    <main className="min-h-screen bg-background px-4 py-6">
       <div className="max-w-7xl mx-auto">
         <Button
           variant="ghost"
@@ -536,7 +538,10 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
           <div className="lg:col-span-2 space-y-6">
             {adminError && <ErrorMessage message={adminError} />}
 
-            <div className="bg-card border border-border rounded-xl p-6">
+            <div
+              style={staggerStyle(0)}
+              className="design-stagger-item bg-card border border-border rounded-xl p-6"
+            >
               <span className="inline-flex items-center gap-1.5 bg-primary/10 text-primary-text px-2.5 py-1 rounded-md text-xs font-semibold mb-3">
                 {categoryNames[model.category]}
               </span>
@@ -561,7 +566,10 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
               )}
             </div>
 
-            <div className="bg-card border border-border rounded-xl p-6">
+            <div
+              style={staggerStyle(1)}
+              className="design-stagger-item bg-card border border-border rounded-xl p-6"
+            >
               <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
                 <CalendarIcon className="w-5 h-5 text-primary-text" />
                 Проверка доступности
@@ -571,10 +579,10 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                 <button
                   type="button"
                   onClick={() => setShowDatePicker(true)}
-                  className="w-full flex items-center px-4 sm:px-5 py-4 pr-14 bg-gradient-to-r from-primary/10 to-primary/5 hover:from-primary/15 hover:to-primary/10 border border-primary/20 rounded-xl transition-all cursor-pointer"
+                  className="w-full flex items-center px-4 sm:px-5 py-4 pr-14 bg-gradient-to-r from-primary/10 to-primary/5 hover:from-primary/15 hover:to-primary/10 border border-primary/20 rounded-xl transition-[background-color,border-color,box-shadow,color] duration-200 ease-[var(--ease-out-expo)] motion-reduce:transition-none cursor-pointer"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="w-10 h-10 shrink-0 rounded-lg bg-primary/20 flex items-center justify-center group-hover:scale-110 transition-transform">
+                    <div className="w-10 h-10 shrink-0 rounded-lg bg-primary/20 flex items-center justify-center group-hover:scale-110 transition-transform duration-200 ease-[var(--ease-out-expo)] motion-reduce:transition-none">
                       <CalendarIcon className="w-5 h-5 text-primary-text" />
                     </div>
                     <div className="min-w-0 text-left">
@@ -657,7 +665,10 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
             </div>
 
             {Object.keys(model.attributes).length > 0 && (
-              <div className="bg-card border border-border rounded-xl p-6">
+              <div
+                style={staggerStyle(2)}
+                className="design-stagger-item bg-card border border-border rounded-xl p-6"
+              >
                 <h2 className="text-lg font-semibold mb-4">
                   Технические характеристики
                 </h2>
@@ -677,7 +688,10 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
             )}
 
             {(items.length > 0 || isRangeMode) && (
-              <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
+              <div
+                style={staggerStyle(3)}
+                className="design-stagger-item bg-card border border-border rounded-xl p-4 sm:p-6"
+              >
                 <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
                   Экземпляры оборудования
                 </h2>
@@ -813,7 +827,10 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
           </div>
 
           <div className="space-y-6">
-            <div className="bg-card border border-border rounded-xl p-6">
+            <div
+              style={staggerStyle(1)}
+              className="design-stagger-item bg-card border border-border rounded-xl p-6"
+            >
               <h3 className="text-lg font-semibold mb-4">Статистика</h3>
               <div className="space-y-4">
                 <div>
@@ -843,7 +860,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                     </div>
                     <div className="h-2 bg-secondary rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-green-500"
+                        className="h-full bg-green-500 transition-[width] duration-300 ease-[var(--ease-out-expo)] motion-reduce:transition-none"
                         style={{
                           width: `${items.length > 0 ? (availableNowCount / items.length) * 100 : 0}%`,
                         }}
@@ -862,7 +879,7 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                     </div>
                     <div className="h-2 bg-secondary rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-emerald-500"
+                        className="h-full bg-emerald-500 transition-[width] duration-300 ease-[var(--ease-out-expo)] motion-reduce:transition-none"
                         style={{
                           width: `${items.length > 0 ? (availableInRangeCount / items.length) * 100 : 0}%`,
                         }}
@@ -873,7 +890,10 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
               </div>
             </div>
 
-            <div className="bg-card border border-border rounded-xl p-6">
+            <div
+              style={staggerStyle(2)}
+              className="design-stagger-item bg-card border border-border rounded-xl p-6"
+            >
               <h3 className="text-lg font-semibold mb-4">Уровень доступа</h3>
               <div className="flex items-center gap-3 p-3 bg-secondary/30 rounded-lg">
                 <Shield
@@ -903,22 +923,26 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
             </div>
 
             {recommendations.length > 0 && (
-              <div className="bg-card border border-border rounded-xl p-5">
+              <div
+                style={staggerStyle(3)}
+                className="design-stagger-item bg-card border border-border rounded-xl p-5"
+              >
                 <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
                   <PackagePlus className="h-4 w-4 text-primary-text" />
                   Можно взять вместе
                 </h3>
 
                 <div className="divide-y divide-border">
-                  {recommendations.map((recommended) => (
+                  {recommendations.map((recommended, index) => (
                     <div
                       key={recommended.id}
-                      className="flex items-center gap-3 py-3 first:pt-0 last:pb-0"
+                      style={staggerStyle(index + 3)}
+                      className="design-stagger-item flex items-center gap-3 py-3 first:pt-0 last:pb-0"
                     >
                       <Link
                         href={`/equipment/${recommended.id}`}
                         prefetch={false}
-                        className="min-w-0 flex-1 text-left hover:text-primary-text transition-colors"
+                        className="min-w-0 flex-1 text-left transition-[color,translate,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:text-primary-text motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                       >
                         <div className="truncate text-sm font-medium">
                           {recommended.name}
@@ -956,7 +980,10 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
             )}
 
             {isAdmin && (
-              <div className="bg-card border border-border rounded-xl p-5">
+              <div
+                style={staggerStyle(4)}
+                className="design-stagger-item bg-card border border-border rounded-xl p-5"
+              >
                 <h3 className="mb-3 text-sm font-semibold">Управление</h3>
                 <div className="space-y-2">
                   <Button
@@ -1000,8 +1027,9 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
             )}
 
             <Button
+              style={staggerStyle(isAdmin ? 5 : 4)}
               className={cn(
-                "w-full",
+                "design-stagger-item hidden w-full lg:inline-flex",
                 booking.isRemoval(model.id, items.length) &&
                   "text-destructive hover:bg-destructive/10 hover:text-destructive",
               )}
@@ -1025,37 +1053,43 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
         </div>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-background/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
-        <div className="mx-auto flex max-w-7xl items-center gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{model.name}</p>
-            <p className="truncate text-xs text-muted-foreground">
-              {isRangeMode
-                ? `Свободно: ${availableInRangeCount} из ${items.length}`
-                : `Исправно: ${availableNowCount} из ${items.length}`}
-            </p>
-          </div>
-          <Button
-            className={cn(
-              "shrink-0",
-              booking.isRemoval(model.id, items.length) &&
-                "text-destructive hover:bg-destructive/10 hover:text-destructive",
-            )}
-            variant={
-              booking.isRemoval(model.id, items.length) ? "outline" : "default"
-            }
-            onClick={() => void booking.select(model, items.length)}
-            disabled={booking.isBusy}
-          >
-            {booking.isRemoval(model.id, items.length) ? (
-              <Trash2 className="mr-1.5 size-4" aria-hidden="true" />
-            ) : (
-              <ShoppingCart className="mr-1.5 size-4" aria-hidden="true" />
-            )}
-            {booking.getLabel(model.id, items.length)}
-          </Button>
-        </div>
-      </div>
+      {typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-background/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
+            <div className="mx-auto flex max-w-7xl items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{model.name}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {isRangeMode
+                    ? `Свободно: ${availableInRangeCount} из ${items.length}`
+                    : `Исправно: ${availableNowCount} из ${items.length}`}
+                </p>
+              </div>
+              <Button
+                className={cn(
+                  "shrink-0",
+                  booking.isRemoval(model.id, items.length) &&
+                    "text-destructive hover:bg-destructive/10 hover:text-destructive",
+                )}
+                variant={
+                  booking.isRemoval(model.id, items.length)
+                    ? "outline"
+                    : "default"
+                }
+                onClick={() => void booking.select(model, items.length)}
+                disabled={booking.isBusy}
+              >
+                {booking.isRemoval(model.id, items.length) ? (
+                  <Trash2 className="mr-1.5 size-4" aria-hidden="true" />
+                ) : (
+                  <ShoppingCart className="mr-1.5 size-4" aria-hidden="true" />
+                )}
+                {booking.getLabel(model.id, items.length)}
+              </Button>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {booking.pickerModel && (
         <InventoryPickerDialog

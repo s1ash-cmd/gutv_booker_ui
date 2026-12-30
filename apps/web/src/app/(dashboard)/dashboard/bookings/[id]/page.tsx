@@ -22,6 +22,7 @@ import type { ReplaceRequest } from "@/components/bookings/BookingActionDialogs"
 import { BookingEquipmentList } from "@/components/bookings/BookingEquipmentList";
 import { BookingHistory } from "@/components/bookings/BookingHistory";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import { staggerStyle } from "@/components/motion/MotionPrimitives";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
@@ -466,7 +467,7 @@ export default function BookingDetailPage() {
                 <ChevronLeft className="w-4 h-4" />
               </Button>
               <div className="overflow-hidden flex-1">
-                <h1 className="text-2xl lg:text-3xl font-bold truncate">
+                <h1 className="design-headline-reveal text-2xl lg:text-3xl font-bold truncate">
                   {booking.reason}
                 </h1>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -489,7 +490,10 @@ export default function BookingDetailPage() {
           </div>
 
           {formatWarningMessages(booking.warnings).length > 0 && (
-            <div className="bg-orange-500/10 border border-orange-500/20 rounded-xl p-4">
+            <div
+              style={staggerStyle(0)}
+              className="design-stagger-item bg-orange-500/10 border border-orange-500/20 rounded-xl p-4"
+            >
               <div className="flex items-start gap-3">
                 <AlertCircle className="w-5 h-5 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
                 <div className="overflow-hidden flex-1">
@@ -512,7 +516,10 @@ export default function BookingDetailPage() {
           )}
 
           <div className="grid lg:grid-cols-2 gap-6">
-            <div className="bg-card border border-border rounded-xl p-6 overflow-hidden">
+            <div
+              style={staggerStyle(1)}
+              className="design-stagger-item bg-card border border-border rounded-xl p-6 overflow-hidden"
+            >
               <BookingUserHeader booking={booking} href={profileLink} />
               <div className="space-y-3">
                 <div className="overflow-hidden">
@@ -528,7 +535,7 @@ export default function BookingDetailPage() {
                       href={`https://t.me/${booking.telegramUsername}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-sm font-mono font-semibold text-primary-text hover:underline truncate block"
+                      className="text-sm font-mono font-semibold text-primary-text transition-colors duration-200 hover:underline truncate block"
                     >
                       {booking.telegramUsername}
                     </a>
@@ -537,7 +544,10 @@ export default function BookingDetailPage() {
               </div>
             </div>
 
-            <div className="bg-card border border-border rounded-xl p-6 overflow-hidden">
+            <div
+              style={staggerStyle(2)}
+              className="design-stagger-item bg-card border border-border rounded-xl p-6 overflow-hidden"
+            >
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center shrink-0">
                   <Clock className="w-5 h-5 text-primary" />
@@ -586,7 +596,10 @@ export default function BookingDetailPage() {
           {(booking.comment ||
             (booking.adminComment &&
               splitAdminComment(booking.adminComment).text)) && (
-            <div className="bg-card border border-border rounded-xl p-6 overflow-hidden">
+            <div
+              style={staggerStyle(3)}
+              className="design-stagger-item bg-card border border-border rounded-xl p-6 overflow-hidden"
+            >
               <h2 className="text-lg font-semibold mb-4">Комментарии</h2>
               <div className="space-y-3">
                 {booking.comment && (
@@ -623,7 +636,10 @@ export default function BookingDetailPage() {
           )}
 
           {currentUser && hasActions && (
-            <div className="bg-card border border-border rounded-xl p-6 overflow-hidden">
+            <div
+              style={staggerStyle(4)}
+              className="design-stagger-item bg-card border border-border rounded-xl p-6 overflow-hidden"
+            >
               <h2 className="text-lg font-semibold mb-4">Действия</h2>
               {actionError && (
                 <ErrorMessage message={actionError} className="mb-4" />
@@ -809,12 +825,12 @@ function BookingUserHeader({
       href={href}
       prefetch={false}
       {...prefetchHandlers}
-      className="group -m-2 mb-2 flex items-center gap-3 rounded-lg p-2 transition-colors hover:bg-secondary/50"
+      className="group -m-2 mb-2 flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-secondary/50"
     >
       {content}
-      <span className="flex shrink-0 items-center gap-0.5 text-sm text-muted-foreground group-hover:text-foreground">
+      <span className="flex shrink-0 items-center gap-0.5 text-sm text-muted-foreground transition-colors duration-200 group-hover:text-foreground">
         Профиль
-        <ChevronRight className="size-4" />
+        <ChevronRight className="size-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5" />
       </span>
     </Link>
   );

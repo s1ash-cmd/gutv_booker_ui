@@ -266,7 +266,7 @@ function Picker({
                     setDraggedId(null);
                     setDragOverId(null);
                   }}
-                  className={`relative w-24 shrink-0 rounded-lg border bg-card p-1 transition-all ${
+                  className={`relative w-24 shrink-0 rounded-lg border bg-card p-1 transition-[opacity,border-color,box-shadow] duration-150 ${
                     reorderDisabled ? "" : "cursor-grab active:cursor-grabbing"
                   } ${isDragging ? "opacity-50" : ""} ${
                     isDropTarget ? "border-primary ring-2 ring-primary/40" : ""

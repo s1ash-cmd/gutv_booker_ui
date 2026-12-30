@@ -107,13 +107,13 @@ export function ProfileLinkRow({
         onPointerLeave={onPointerLeave}
         onFocus={onFocus}
         onTouchStart={onTouchStart}
-        className="flex min-h-14 items-center gap-3 px-4 py-2 transition-colors hover:bg-secondary/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+        className="group flex min-h-14 items-center gap-3 px-4 py-2 transition-colors duration-200 hover:bg-secondary/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       >
         <RowBody icon={icon} label={label} value={value} />
         {meta}
         <ChevronRight
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground"
+          className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:text-foreground"
         />
       </Link>
     </li>

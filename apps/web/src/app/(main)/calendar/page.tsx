@@ -18,6 +18,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { BookingCalendarItemDto } from "@/app/models/booking/booking";
 import { CalendarBookingCard } from "@/components/calendar/CalendarBookingCard";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import { staggerStyle } from "@/components/motion/MotionPrimitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
@@ -75,6 +76,9 @@ export default function CalendarPage() {
   const router = useRouter();
   const { isAuth, isLoading } = useAuth();
   const [month, setMonth] = useState(() => new Date());
+  const [monthDirection, setMonthDirection] = useState<"next" | "prev" | null>(
+    null,
+  );
   const [bookings, setBookings] = useState<BookingCalendarItemDto[]>([]);
   const [selectedDay, setSelectedDay] = useState(() => new Date());
   const [query, setQuery] = useState("");
@@ -235,10 +239,18 @@ export default function CalendarPage() {
   }, [days, selectedDay, bookingsByDay, filteredBookings]);
 
   function changeMonth(offset: number) {
+    setMonthDirection(offset >= 0 ? "next" : "prev");
     const nextMonth = addMonths(month, offset);
     setMonth(nextMonth);
     setSelectedDay(nextMonth);
   }
+
+  const slideClass =
+    monthDirection === "next"
+      ? "design-slide-next"
+      : monthDirection === "prev"
+        ? "design-slide-prev"
+        : undefined;
 
   if (!isAuth) {
     return (
@@ -255,7 +267,7 @@ export default function CalendarPage() {
       <div className="mx-auto max-w-6xl space-y-4 md:space-y-5">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
-            <h1 className="text-2xl font-bold md:text-3xl">
+            <h1 className="design-headline-reveal text-2xl font-bold md:text-3xl">
               Календарь бронирований
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -274,7 +286,13 @@ export default function CalendarPage() {
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <div className="min-w-40 text-center text-sm font-semibold capitalize">
+            <div
+              key={`${monthYear}-${monthIndex}`}
+              className={cn(
+                "min-w-40 text-center text-sm font-semibold capitalize",
+                slideClass,
+              )}
+            >
               {format(month, "LLLL yyyy", { locale: ru })}
             </div>
             <Button
@@ -317,7 +335,10 @@ export default function CalendarPage() {
               ))}
             </div>
 
-            <div className="grid grid-cols-7">
+            <div
+              key={`${monthYear}-${monthIndex}`}
+              className={cn("grid grid-cols-7", slideClass)}
+            >
               {dayBounds.map((cell, index) => {
                 const dayBookings = bookingsByDay[index];
                 const isSelected = isSameDay(cell.day, selectedDay);
@@ -328,7 +349,7 @@ export default function CalendarPage() {
                     type="button"
                     onClick={() => setSelectedDay(cell.day)}
                     className={cn(
-                      "min-h-16 border-b border-r border-border p-1 text-left transition-colors hover:bg-secondary/50 sm:min-h-28 sm:p-2",
+                      "min-h-16 cursor-pointer border-b border-r border-border p-1 text-left transition-[background-color,box-shadow] duration-150 motion-reduce:transition-none hover:bg-secondary/50 sm:min-h-28 sm:p-2",
                       !cell.inMonth && "bg-muted/20 text-muted-foreground",
                       isSelected &&
                         "bg-primary/10 ring-1 ring-inset ring-primary",
@@ -390,13 +411,15 @@ export default function CalendarPage() {
                 На этот день ничего не забронировано.
               </div>
             ) : (
-              <div className="space-y-3">
-                {selectedBookings.map(({ booking, period }) => (
-                  <CalendarBookingCard
+              <div key={selectedDay.toDateString()} className="space-y-3">
+                {selectedBookings.map(({ booking, period }, index) => (
+                  <div
                     key={booking.id}
-                    booking={booking}
-                    period={period}
-                  />
+                    className="design-stagger-item"
+                    style={staggerStyle(index)}
+                  >
+                    <CalendarBookingCard booking={booking} period={period} />
+                  </div>
                 ))}
               </div>
             )}

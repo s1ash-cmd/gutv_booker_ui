@@ -14,6 +14,10 @@ import {
 import Link from "next/link";
 import { type FormEvent, useRef, useState } from "react";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import {
+  staggerStyle,
+  useSlidingIndicator,
+} from "@/components/motion/MotionPrimitives";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -22,7 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { type FeedbackKind, feedbackApi } from "@/lib/feedbackApi";
 import { getErrorMessage } from "@/lib/userFacingMessages";
-import { randomId } from "@/lib/utils";
+import { cn, randomId } from "@/lib/utils";
 import {
   FeedbackDetails,
   FeedbackStatusBadge,
@@ -60,7 +64,7 @@ export function FeedbackForm() {
         <SignedInFeedback />
       ) : (
         <>
-          <h1 className="mb-6 text-3xl font-bold tracking-tight">
+          <h1 className="design-headline-reveal mb-6 text-3xl font-bold tracking-tight">
             Обратная связь
           </h1>
           {isLoading ? (
@@ -68,7 +72,7 @@ export function FeedbackForm() {
               Загружаем профиль…
             </output>
           ) : (
-            <Card>
+            <Card className="design-stagger-item">
               <CardContent className="space-y-4 text-center">
                 <p className="text-sm text-muted-foreground">
                   Войдите, чтобы отправить обращение и получить ответ.
@@ -97,6 +101,9 @@ function SignedInFeedback() {
   const [submitError, setSubmitError] = useState("");
   const [saving, setSaving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const kindTrackRef = useRef<HTMLDivElement>(null);
+  const { style: kindIndicatorStyle, visible: kindIndicatorVisible } =
+    useSlidingIndicator(kindTrackRef, `${view}:${kind}`);
   const [uploaded, setUploaded] = useState(0);
   const submission = useRef<{
     id: string;
@@ -188,7 +195,9 @@ function SignedInFeedback() {
   return (
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <h1 className="text-3xl font-bold tracking-tight">Обратная связь</h1>
+        <h1 className="design-headline-reveal text-3xl font-bold tracking-tight">
+          Обратная связь
+        </h1>
         {view === "form" ? (
           <Button
             type="button"
@@ -213,7 +222,7 @@ function SignedInFeedback() {
       </div>
 
       {view === "form" ? (
-        <Card>
+        <Card className="design-stagger-item">
           <CardContent className="px-4 sm:px-6">
             <form
               onSubmit={(event) => void submit(event)}
@@ -221,24 +230,55 @@ function SignedInFeedback() {
             >
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium">Тип обращения</legend>
-                <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-muted/40 p-1">
-                  {(Object.keys(kinds) as FeedbackKind[]).map((value) => {
-                    const Icon = kinds[value].icon;
-                    return (
-                      <Button
-                        key={value}
-                        type="button"
-                        disabled={saving}
-                        size="sm"
-                        className="max-sm:[&>svg]:hidden"
-                        variant={kind === value ? "default" : "ghost"}
-                        aria-pressed={kind === value}
-                        onClick={() => setKind(value)}
-                      >
-                        <Icon aria-hidden="true" /> {kinds[value].label}
-                      </Button>
-                    );
-                  })}
+                <div className="max-w-full overflow-x-auto">
+                  <div
+                    ref={kindTrackRef}
+                    className="relative inline-flex items-center gap-1 rounded-xl border border-border bg-muted/40 p-1"
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={kindIndicatorStyle}
+                      className="pointer-events-none absolute top-0 left-0 rounded-md bg-primary shadow-xs transition-[transform,width,height,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    />
+                    {(Object.keys(kinds) as FeedbackKind[]).map((value) => {
+                      const Icon = kinds[value].icon;
+                      const active = kind === value;
+                      return (
+                        <label
+                          key={value}
+                          data-active={active}
+                          className={cn(
+                            "relative z-10 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-colors duration-200 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary",
+                            saving && "pointer-events-none opacity-50",
+                            active
+                              ? cn(
+                                  "text-primary-foreground",
+                                  !kindIndicatorVisible && "bg-primary",
+                                )
+                              : "text-foreground hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
+                          )}
+                        >
+                          <input
+                            type="radio"
+                            name="feedback-kind"
+                            value={value}
+                            checked={active}
+                            disabled={saving}
+                            onChange={() => setKind(value)}
+                            className="sr-only"
+                          />
+                          <Icon
+                            aria-hidden="true"
+                            className={cn(
+                              "size-4 shrink-0 transition-colors duration-200 max-sm:hidden",
+                              active && "text-primary-foreground",
+                            )}
+                          />
+                          {kinds[value].label}
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               </fieldset>
 
@@ -320,7 +360,8 @@ function SignedInFeedback() {
                     {files.map((file, index) => (
                       <li
                         key={`${file.name}-${file.lastModified}-${index}`}
-                        className="flex items-center gap-2 rounded-md bg-muted/40 px-2 text-sm"
+                        style={staggerStyle(index)}
+                        className="design-stagger-item flex items-center gap-2 rounded-md bg-muted/40 px-2 text-sm"
                       >
                         <Paperclip
                           aria-hidden="true"
@@ -372,7 +413,7 @@ function SignedInFeedback() {
           </CardContent>
         </Card>
       ) : selectedId !== undefined ? (
-        <>
+        <div className="design-stagger-item">
           {sentId === selectedId && (
             <output className="mb-4 block rounded-lg border border-primary/30 bg-primary/5 p-4 text-sm">
               Обращение №{selectedId} отправлено.
@@ -403,10 +444,12 @@ function SignedInFeedback() {
               Загружаем обращение…
             </output>
           )}
-        </>
+        </div>
       ) : (
         <section aria-label="Мои обращения">
-          <h2 className="mb-3 text-lg font-semibold">Мои обращения</h2>
+          <h2 className="design-headline-reveal mb-3 text-lg font-semibold">
+            Мои обращения
+          </h2>
           {history.error && (
             <ErrorMessage
               className="mb-3"
@@ -426,13 +469,17 @@ function SignedInFeedback() {
                   У вас пока нет обращений.
                 </li>
               )}
-              {history.page.items.map((item) => {
+              {history.page.items.map((item, index) => {
                 const Icon = kinds[item.kind].icon;
                 return (
-                  <li key={item.id}>
+                  <li
+                    key={item.id}
+                    style={staggerStyle(index)}
+                    className="design-stagger-item"
+                  >
                     <button
                       type="button"
-                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                      className="group flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors duration-200 hover:bg-secondary/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
                       onClick={() => setSelectedId(item.id)}
                     >
                       <Icon
@@ -450,7 +497,7 @@ function SignedInFeedback() {
                       <FeedbackStatusBadge status={item.status} />
                       <ChevronRight
                         aria-hidden="true"
-                        className="hidden size-4 shrink-0 text-muted-foreground sm:block"
+                        className="hidden size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:text-foreground sm:block"
                       />
                     </button>
                   </li>

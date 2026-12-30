@@ -24,6 +24,7 @@ import {
   feedbackKindNames,
   formatFeedbackDate,
 } from "@/components/feedback/FeedbackDetails";
+import { staggerStyle } from "@/components/motion/MotionPrimitives";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -126,6 +127,7 @@ function BookingRow({
   booking,
   meta,
   accent,
+  index,
   onComplete,
   completing,
   actionsDisabled,
@@ -133,6 +135,7 @@ function BookingRow({
   booking: AdminDashboardBooking;
   meta: string;
   accent?: "overdue" | "pending" | "schedule";
+  index?: number;
   onComplete?: () => void;
   completing?: boolean;
   actionsDisabled?: boolean;
@@ -142,8 +145,10 @@ function BookingRow({
   );
   return (
     <li
+      style={index !== undefined ? staggerStyle(index) : undefined}
       className={cn(
-        "relative flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors focus-within:bg-secondary/60 hover:bg-secondary/60",
+        "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors duration-200 focus-within:bg-secondary/60 hover:bg-secondary/60",
+        index !== undefined && "design-stagger-item",
         accent === "overdue" &&
           "bg-destructive/5 focus-within:bg-destructive/10 hover:bg-destructive/10",
       )}
@@ -204,7 +209,7 @@ function BookingRow({
       ) : (
         <ChevronRight
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground"
+          className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:text-foreground"
         />
       )}
     </li>
@@ -322,7 +327,7 @@ function DashboardSummaryContent() {
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card/60 p-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight md:text-3xl">
+            <h1 className="design-headline-reveal text-2xl font-bold tracking-tight md:text-3xl">
               Панель управления
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -362,7 +367,7 @@ function DashboardSummaryContent() {
         {actionError && <ErrorMessage message={actionError} />}
 
         {actionNotice && (
-          <output className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm">
+          <output className="design-stagger-item flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm">
             <span className="flex items-center gap-2">
               <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               {actionNotice}
@@ -386,8 +391,9 @@ function DashboardSummaryContent() {
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Link
                   href="/dashboard/bookings?status=Pending"
+                  style={staggerStyle(0)}
                   className={cn(
-                    "group rounded-2xl border bg-card/60 p-5 transition-colors hover:bg-card",
+                    "design-stagger-item group rounded-2xl border bg-card/60 p-5 transition-[background-color,border-color,transform,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-card hover:shadow-sm",
                     summary.pendingBookingsCount > 0
                       ? "border-amber-500/40 bg-amber-500/5"
                       : "border-border",
@@ -413,14 +419,15 @@ function DashboardSummaryContent() {
                     {summary.pendingBookingsCount > 0
                       ? "Открыть очередь заявок"
                       : "Все заявки разобраны"}
-                    <ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" />
+                    <ArrowRight className="size-3 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5" />
                   </p>
                 </Link>
 
                 <Link
                   href="/dashboard/bookings?status=Approved"
+                  style={staggerStyle(1)}
                   className={cn(
-                    "group rounded-2xl border bg-card/60 p-5 transition-colors hover:bg-card",
+                    "design-stagger-item group rounded-2xl border bg-card/60 p-5 transition-[background-color,border-color,transform,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-card hover:shadow-sm",
                     summary.overdueBookingsCount > 0
                       ? "border-destructive/50 bg-destructive/5"
                       : "border-border",
@@ -453,13 +460,14 @@ function DashboardSummaryContent() {
                         ? `Из них ${summary.oldOverdueBookingsCount} старше 7 дней`
                         : "Требуется возврат техники"
                       : "Просроченных возвратов нет"}
-                    <ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" />
+                    <ArrowRight className="size-3 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5" />
                   </p>
                 </Link>
 
                 <Link
                   href="/calendar/new"
-                  className="group rounded-2xl border border-border bg-card/60 p-5 transition-colors hover:bg-card"
+                  style={staggerStyle(2)}
+                  className="design-stagger-item group rounded-2xl border border-border bg-card/60 p-5 transition-[background-color,border-color,transform,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-card hover:shadow-sm"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium text-muted-foreground">
@@ -483,7 +491,7 @@ function DashboardSummaryContent() {
                   </div>
                   <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
                     На руках сейчас: {summary.activeBookingsCount}
-                    <ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" />
+                    <ArrowRight className="size-3 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5" />
                   </p>
                 </Link>
 
@@ -493,8 +501,9 @@ function DashboardSummaryContent() {
                       ? "/dashboard/feedback?status=NEW"
                       : "/dashboard/feedback"
                   }
+                  style={staggerStyle(3)}
                   className={cn(
-                    "group rounded-2xl border bg-card/60 p-5 transition-colors hover:bg-card",
+                    "design-stagger-item group rounded-2xl border bg-card/60 p-5 transition-[background-color,border-color,transform,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-card hover:shadow-sm",
                     summary.newFeedbackCount > 0
                       ? "border-primary/40 bg-primary/5"
                       : "border-border",
@@ -512,13 +521,16 @@ function DashboardSummaryContent() {
                   <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
                     {summary.newFeedbackCount} новых ·{" "}
                     {summary.inProgressFeedbackCount} в работе
-                    <ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" />
+                    <ArrowRight className="size-3 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5" />
                   </p>
                 </Link>
               </div>
 
               {summary.overdueBookings.length > 0 && (
-                <section className="rounded-2xl border border-destructive/40 bg-card/60 p-5">
+                <section
+                  style={staggerStyle(4)}
+                  className="design-stagger-item rounded-2xl border border-destructive/40 bg-card/60 p-5"
+                >
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <AlertTriangle className="size-5 text-destructive" />
@@ -550,10 +562,11 @@ function DashboardSummaryContent() {
                     </div>
                   </div>
                   <ul className="space-y-1.5">
-                    {summary.overdueBookings.map((booking) => (
+                    {summary.overdueBookings.map((booking, index) => (
                       <BookingRow
                         key={booking.id}
                         booking={booking}
+                        index={index}
                         accent="overdue"
                         meta={`${formatOverdueDuration(booking.endTime, summary.generatedAt)} · возврат до ${formatStudioDayTime(booking.endTime)} МСК`}
                         onComplete={() => void handleCompleteBooking(booking)}
@@ -566,7 +579,10 @@ function DashboardSummaryContent() {
               )}
 
               <div className="grid gap-4 lg:grid-cols-2">
-                <section className="flex flex-col rounded-2xl border border-border bg-card/60 p-5">
+                <section
+                  style={staggerStyle(5)}
+                  className="design-stagger-item flex flex-col rounded-2xl border border-border bg-card/60 p-5"
+                >
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Clock className="size-4 text-amber-600 dark:text-amber-400" />
@@ -592,10 +608,11 @@ function DashboardSummaryContent() {
                     </div>
                   ) : (
                     <ul className="space-y-1">
-                      {summary.pendingBookings.map((booking) => (
+                      {summary.pendingBookings.map((booking, index) => (
                         <BookingRow
                           key={booking.id}
                           booking={booking}
+                          index={index}
                           accent="pending"
                           meta={formatBookingPeriod(
                             booking.startTime,
@@ -607,7 +624,10 @@ function DashboardSummaryContent() {
                   )}
                 </section>
 
-                <section className="flex flex-col rounded-2xl border border-border bg-card/60 p-5">
+                <section
+                  style={staggerStyle(6)}
+                  className="design-stagger-item flex flex-col rounded-2xl border border-border bg-card/60 p-5"
+                >
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <CalendarClock className="size-4 text-primary" />
@@ -632,7 +652,7 @@ function DashboardSummaryContent() {
                     </div>
                   ) : (
                     <ul className="space-y-1">
-                      {summary.todaySchedule.map((booking) => {
+                      {summary.todaySchedule.map((booking, index) => {
                         const moment = describeTodayScheduleItem(
                           booking.startTime,
                           booking.endTime,
@@ -642,6 +662,7 @@ function DashboardSummaryContent() {
                           <BookingRow
                             key={booking.id}
                             booking={booking}
+                            index={index}
                             accent="schedule"
                             meta={`${moment.label} МСК`}
                           />
@@ -652,7 +673,10 @@ function DashboardSummaryContent() {
                 </section>
               </div>
 
-              <section className="rounded-2xl border border-border bg-card/60 p-5">
+              <section
+                style={staggerStyle(7)}
+                className="design-stagger-item rounded-2xl border border-border bg-card/60 p-5"
+              >
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <MessageSquare className="size-4 text-primary" />
@@ -675,12 +699,16 @@ function DashboardSummaryContent() {
                   </p>
                 ) : (
                   <ul className="divide-y divide-border">
-                    {summary.openFeedback.map((item) => (
-                      <li key={item.id}>
+                    {summary.openFeedback.map((item, index) => (
+                      <li
+                        key={item.id}
+                        style={staggerStyle(index)}
+                        className="design-stagger-item"
+                      >
                         <Link
                           href={`/dashboard/feedback?id=${item.id}`}
                           prefetch={false}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-3 transition-colors hover:bg-secondary/50"
+                          className="group flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-3 transition-colors duration-200 hover:bg-secondary/50"
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
@@ -699,7 +727,7 @@ function DashboardSummaryContent() {
                           </div>
                           <ChevronRight
                             aria-hidden="true"
-                            className="size-4 shrink-0 text-muted-foreground"
+                            className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0.5 group-hover:text-foreground"
                           />
                         </Link>
                       </li>
@@ -709,7 +737,10 @@ function DashboardSummaryContent() {
               </section>
 
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="flex flex-col justify-between rounded-2xl border border-border bg-card/50 p-5">
+                <div
+                  style={staggerStyle(8)}
+                  className="design-stagger-item flex flex-col justify-between rounded-2xl border border-border bg-card/50 p-5 transition-[background-color,border-color,transform,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-card hover:shadow-sm"
+                >
                   <div>
                     <Calendar className="mb-3 h-5 w-5 text-primary" />
                     <h2 className="font-semibold">Бронирования</h2>
@@ -723,7 +754,10 @@ function DashboardSummaryContent() {
                   </Button>
                 </div>
 
-                <div className="flex flex-col justify-between rounded-2xl border border-border bg-card/50 p-5">
+                <div
+                  style={staggerStyle(9)}
+                  className="design-stagger-item flex flex-col justify-between rounded-2xl border border-border bg-card/50 p-5 transition-[background-color,border-color,transform,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-card hover:shadow-sm"
+                >
                   <div>
                     <Package className="mb-3 h-5 w-5 text-primary" />
                     <h2 className="font-semibold">Оборудование</h2>
@@ -745,7 +779,10 @@ function DashboardSummaryContent() {
                   </Button>
                 </div>
 
-                <div className="flex flex-col justify-between rounded-2xl border border-border bg-card/50 p-5">
+                <div
+                  style={staggerStyle(10)}
+                  className="design-stagger-item flex flex-col justify-between rounded-2xl border border-border bg-card/50 p-5 transition-[background-color,border-color,transform,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-card hover:shadow-sm"
+                >
                   <div>
                     <Users className="mb-3 h-5 w-5 text-primary" />
                     <h2 className="font-semibold">Пользователи</h2>
@@ -760,7 +797,10 @@ function DashboardSummaryContent() {
                   </Button>
                 </div>
 
-                <div className="flex flex-col justify-between rounded-2xl border border-border bg-card/50 p-5">
+                <div
+                  style={staggerStyle(11)}
+                  className="design-stagger-item flex flex-col justify-between rounded-2xl border border-border bg-card/50 p-5 transition-[background-color,border-color,transform,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-card hover:shadow-sm"
+                >
                   <div>
                     <MessageSquare className="mb-3 h-5 w-5 text-primary" />
                     <h2 className="font-semibold">Обращения</h2>

@@ -216,13 +216,13 @@ export function RegisterForm() {
 
   return (
     <div className="flex w-full items-center justify-center p-4">
-      <Card className="w-full max-w-lg">
+      <Card className="design-stagger-item w-full max-w-lg">
         <CardContent className="pt-6">
           <div className="mb-6 flex justify-center">
             <Link
               href="/"
               aria-label="На главную"
-              className="rounded-xl transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-xl transition-opacity duration-200 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <BrandLogo className="h-24 w-24 sm:h-28 sm:w-28" />
             </Link>
@@ -349,7 +349,7 @@ export function RegisterForm() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground transition-colors duration-200"
                   disabled={isLoading}
                   aria-label={
                     showPassword ? "Скрыть пароль" : "Показать пароль"
@@ -394,7 +394,7 @@ export function RegisterForm() {
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground transition-colors duration-200"
                   disabled={isLoading}
                   aria-label={
                     showConfirmPassword
@@ -435,7 +435,7 @@ export function RegisterForm() {
             <span className="text-muted-foreground">Уже есть аккаунт? </span>
             <Link
               href="/login"
-              className="text-primary-text hover:underline font-medium"
+              className="text-primary-text hover:underline font-medium transition-colors duration-200"
             >
               Войти
             </Link>

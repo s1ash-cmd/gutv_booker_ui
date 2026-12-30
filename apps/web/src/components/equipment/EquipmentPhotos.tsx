@@ -86,7 +86,7 @@ export function EquipmentPhotos({
               alt={`${name} — фото ${selectedIndex + 1}`}
               decoding="async"
               fetchPriority="high"
-              className="h-full w-full object-contain"
+              className="design-photo-fade h-full w-full object-contain"
             />
           </div>
           {photos.length > 1 && (
@@ -95,7 +95,7 @@ export function EquipmentPhotos({
                 type="button"
                 variant="secondary"
                 size="icon"
-                className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full shadow-sm"
+                className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full shadow-sm transition-[scale,transform,opacity,background-color] duration-200 hover:scale-105 active:scale-95 motion-reduce:transition-none motion-reduce:hover:scale-100"
                 aria-label="Предыдущее фото"
                 onClick={() => move(-1)}
               >
@@ -105,7 +105,7 @@ export function EquipmentPhotos({
                 type="button"
                 variant="secondary"
                 size="icon"
-                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full shadow-sm"
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full shadow-sm transition-[scale,transform,opacity,background-color] duration-200 hover:scale-105 active:scale-95 motion-reduce:transition-none motion-reduce:hover:scale-100"
                 aria-label="Следующее фото"
                 onClick={() => move(1)}
               >
@@ -134,7 +134,7 @@ export function EquipmentPhotos({
               aria-pressed={photo.id === selected?.id}
               onClick={() => setSelectedId(photo.id)}
               className={cn(
-                "h-16 w-20 shrink-0 overflow-hidden rounded-lg border-2 bg-muted/30 p-1 transition-colors",
+                "h-16 w-20 shrink-0 cursor-pointer overflow-hidden rounded-lg border-2 bg-muted/30 p-1 transition-[border-color,transform,opacity] duration-200 motion-reduce:transition-none",
                 photo.id === selected?.id
                   ? "border-primary"
                   : "border-transparent hover:border-border",

@@ -5,7 +5,12 @@ import type { ReactNode } from "react";
 
 export function ClientThemeProvider({ children }: { children: ReactNode }) {
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem={true}>
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      enableSystem={true}
+      disableTransitionOnChange
+    >
       {children}
     </ThemeProvider>
   );

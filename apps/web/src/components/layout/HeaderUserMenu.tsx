@@ -45,7 +45,7 @@ export function HeaderUserMenu({
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          className="relative h-9 w-9 rounded-full group hidden lg:flex hover:bg-secondary/50"
+          className="relative h-9 w-9 rounded-full group hidden lg:flex hover:bg-secondary/50 transition-[background-color,transform] duration-200"
           aria-label="Открыть меню пользователя"
         >
           <Avatar
