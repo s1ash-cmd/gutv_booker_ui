@@ -19,9 +19,11 @@ import {
   EquipmentAccess,
   type EquipmentCategory,
 } from "@/app/models/equipment/equipment";
+import type { EquipmentPresetDto } from "@/app/models/preset/preset";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { CatalogDates } from "@/components/equipment/CatalogDates";
 import { staggerStyle } from "@/components/motion/MotionPrimitives";
+import { PresetsSection } from "@/components/presets/PresetsSection";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -47,6 +49,7 @@ import {
   type MarkdownPreviewToken,
   parseMarkdownPreview,
 } from "@/lib/markdownPreview";
+import { presetApi } from "@/lib/presetApi";
 import { canBookEquipment } from "@/lib/roles";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
@@ -254,6 +257,8 @@ export default function HomePage() {
     boolean | null
   >(null);
   const [reload, setReload] = useState(0);
+  const [presets, setPresets] = useState<EquipmentPresetDto[]>([]);
+  const [presetReload, setPresetReload] = useState(0);
   const { user, isAuth, isLoading: isAuthLoading } = useAuth();
   const {
     cart,
@@ -322,6 +327,33 @@ export default function HomePage() {
       active = false;
     };
   }, [canFetchCatalog, onlyAvailable, user?.id, user?.role, reload]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refetch on reload or user identity change.
+  useEffect(() => {
+    if (!canFetchCatalog) return;
+    let active = true;
+    const force = presetReload > 0;
+    const cached = !force ? presetApi.peek_list() : null;
+    if (cached) {
+      setPresets(cached.data);
+      if (cached.fresh) {
+        return () => {
+          active = false;
+        };
+      }
+    }
+    void presetApi.list({ force }).then(
+      (data) => {
+        if (active) setPresets(data);
+      },
+      () => {
+        // Presets are secondary to the catalog and should not block browsing.
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [canFetchCatalog, user?.id, user?.role, presetReload]);
 
   const indexedCatalog = useMemo<IndexedCatalogEntry[]>(() => {
     return [...catalog]
@@ -571,6 +603,16 @@ export default function HomePage() {
           <ErrorMessage
             message={error}
             onRetry={() => setReload((value) => value + 1)}
+          />
+        )}
+
+        {presets.length > 0 && !hasModelFilters && (
+          <PresetsSection
+            presets={presets}
+            catalog={catalog}
+            availabilityCounts={counts ?? null}
+            period={period}
+            onPresetsChanged={() => setPresetReload((value) => value + 1)}
           />
         )}
 

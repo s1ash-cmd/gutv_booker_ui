@@ -900,3 +900,63 @@ test("catalog checks one Moscow interval and ignores obsolete availability respo
   assert.equal(harness.view.counts.size, 0);
   harness.unmount();
 });
+
+test("busy inventory options display conflict holders, telegram links, and pending badge", async () => {
+  const env = environment({
+    startTime: "2030-01-10T10:00",
+    endTime: "2030-01-10T16:00",
+  });
+  await env.respond(0, [
+    {
+      id: 1,
+      inventoryNumber: "CAM-01",
+      available: false,
+      operable: true,
+      conflicts: [
+        {
+          bookingId: 11,
+          userName: "Алиса Иванова",
+          telegramUsername: "@alice_tg",
+          startTime: "2030-01-10T07:00:00Z",
+          endTime: "2030-01-10T11:00:00Z",
+          status: "Pending",
+        },
+      ],
+    },
+    option(2, true),
+  ]);
+  const output = env.text();
+  assert.match(output, /Алиса Иванова/);
+  assert.match(output, /@alice_tg/);
+  assert.match(output, /10:00–14:00 МСК/);
+  assert.match(output, /ожидает/);
+  const link = nodes(env.harness.view).find((node) => node.type === "a");
+  assert.equal(link.props.href, "https://t.me/alice_tg");
+});
+
+test("busy single instance with conflict info opens picker and names holder in toast", async () => {
+  const env = bookingEnvironment();
+  await env.ready();
+  await env.click();
+  await env.respond([
+    {
+      id: 42,
+      inventoryNumber: "HEAD-42",
+      available: false,
+      operable: true,
+      conflicts: [
+        {
+          bookingId: 7,
+          userName: "Борис Петров",
+          telegramUsername: "boris",
+          startTime: "2030-01-10T07:00:00Z",
+          endTime: "2030-01-10T11:00:00Z",
+          status: "Approved",
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(env.saves, []);
+  assert.match(env.messages[0], /Борис Петров/);
+  assert.equal(env.view.pickerModel.id, 1);
+});

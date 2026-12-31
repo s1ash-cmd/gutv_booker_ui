@@ -9,7 +9,10 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cartApi } from "@/lib/cartApi";
-import { studioDatetimeLocalToUtcIso } from "@/lib/dateFormat";
+import {
+  formatStudioRange,
+  studioDatetimeLocalToUtcIso,
+} from "@/lib/dateFormat";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
 
@@ -250,46 +253,106 @@ export function InventorySelection({
                     : option.available === true
                       ? "Свободен"
                       : "Исправен";
+              const conflicts =
+                !option.archived && option.conflicts?.length
+                  ? option.conflicts
+                  : [];
+              const visibleConflicts = conflicts.slice(0, 2);
+              const extraConflicts = conflicts.length - visibleConflicts.length;
               return (
-                <label
+                <div
                   key={option.id}
                   className={cn(
-                    "flex min-h-10 cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 transition-colors hover:bg-secondary focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary",
+                    "rounded-md transition-colors hover:bg-secondary",
                     checked && "bg-primary/[0.06]",
-                    unavailable && !checked && "cursor-not-allowed opacity-45",
-                    disabled && "pointer-events-none opacity-60",
                   )}
                 >
-                  <input
-                    type="checkbox"
-                    className="size-4 shrink-0 accent-primary"
-                    checked={checked}
-                    disabled={!checked && unavailable}
-                    aria-label={`${option.inventoryNumber}, ${status}`}
-                    onChange={() =>
-                      void onChange(
-                        checked
-                          ? selectedItemIds.filter((id) => id !== option.id)
-                          : [...selectedItemIds, option.id],
-                      )
-                    }
-                  />
-                  <span className="min-w-0 flex-1 break-all font-mono text-sm">
-                    {option.inventoryNumber}
-                  </span>
-                  <span
+                  <label
                     className={cn(
-                      "shrink-0 text-[11px]",
-                      unavailable
-                        ? checked
-                          ? "text-destructive"
-                          : "text-muted-foreground"
-                        : "text-emerald-700 dark:text-emerald-400",
+                      "flex min-h-10 cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary",
+                      unavailable &&
+                        !checked &&
+                        "cursor-not-allowed opacity-55",
+                      disabled && "pointer-events-none opacity-60",
                     )}
                   >
-                    {status}
-                  </span>
-                </label>
+                    <input
+                      type="checkbox"
+                      className="size-4 shrink-0 accent-primary"
+                      checked={checked}
+                      disabled={!checked && unavailable}
+                      aria-label={`${option.inventoryNumber}, ${status}`}
+                      onChange={() =>
+                        void onChange(
+                          checked
+                            ? selectedItemIds.filter((id) => id !== option.id)
+                            : [...selectedItemIds, option.id],
+                        )
+                      }
+                    />
+                    <span className="min-w-0 flex-1 break-all font-mono text-sm">
+                      {option.inventoryNumber}
+                    </span>
+                    <span
+                      className={cn(
+                        "shrink-0 text-[11px]",
+                        unavailable
+                          ? checked
+                            ? "text-destructive"
+                            : "text-muted-foreground"
+                          : "text-emerald-700 dark:text-emerald-400",
+                      )}
+                    >
+                      {status}
+                    </span>
+                  </label>
+                  {visibleConflicts.length > 0 && (
+                    <div className="space-y-1 px-2 pb-2 pl-8 text-[11px] leading-snug text-muted-foreground">
+                      {visibleConflicts.map((conflict) => {
+                        const handle = conflict.telegramUsername
+                          ?.trim()
+                          .replace(/^@/, "");
+                        return (
+                          <div
+                            key={`${conflict.bookingId}-${conflict.startTime}`}
+                            className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5"
+                          >
+                            <span className="font-medium text-foreground/85">
+                              {conflict.userName}
+                            </span>
+                            {handle && (
+                              <a
+                                href={`https://t.me/${encodeURIComponent(handle)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-medium text-primary-text hover:underline"
+                              >
+                                {`@${handle}`}
+                              </a>
+                            )}
+                            <span>
+                              ·{" "}
+                              {formatStudioRange(
+                                conflict.startTime,
+                                conflict.endTime,
+                              )}
+                            </span>
+                            {conflict.status === "Pending" && (
+                              <span className="rounded bg-amber-500/15 px-1 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                                ожидает
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {extraConflicts > 0 && (
+                        <div className="text-[10px] text-muted-foreground">
+                          и ещё {extraConflicts} пересеч.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             })}
             {missingIds.map((id) => (

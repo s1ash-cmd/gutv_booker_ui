@@ -280,7 +280,12 @@ export const queryCache = {
 
 export function invalidateEquipmentCaches() {
   queryCache.invalidate("equipment:");
+  queryCache.invalidate("presets:");
   queryCache.invalidate("dashboard:");
+}
+
+export function invalidatePresetCaches() {
+  queryCache.invalidate("presets:");
 }
 
 export function invalidateBookingCaches() {

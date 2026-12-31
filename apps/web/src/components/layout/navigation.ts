@@ -4,6 +4,7 @@ import {
   Calendar,
   CalendarDays,
   Home,
+  Layers,
   LayoutDashboard,
   Megaphone,
   MessageSquare,
@@ -47,6 +48,7 @@ export const ADMIN_OVERVIEW_ITEM = {
 export const ADMIN_NAV_ITEMS = [
   { name: "Все бронирования", href: "/dashboard/bookings", icon: Calendar },
   { name: "Оборудование", href: "/dashboard/equipment", icon: Package },
+  { name: "Комплекты", href: "/dashboard/presets", icon: Layers },
   { name: "Пользователи", href: "/dashboard/users", icon: Users },
   { name: "Обращения", href: "/dashboard/feedback", icon: MessageSquare },
 ];

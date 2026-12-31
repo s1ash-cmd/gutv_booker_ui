@@ -22,6 +22,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
+import type { CartEquipmentOption } from "@/app/models/cart/cart";
 import {
   type EqItemResponseDto,
   EquipmentAccess,
@@ -44,6 +45,11 @@ import {
   parseBookingInterval,
 } from "@/lib/bookingPeriod";
 import { pluralize } from "@/lib/bookingPresentation";
+import { cartApi } from "@/lib/cartApi";
+import {
+  formatStudioRange,
+  studioDatetimeLocalToUtcIso,
+} from "@/lib/dateFormat";
 import { equipmentApi } from "@/lib/equipmentApi";
 import {
   equipmentAccessNames as accessNames,
@@ -206,6 +212,10 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
   } = useEquipmentAvailability(modelId);
 
   const [togglingItemId, setTogglingItemId] = useState<number | null>(null);
+  const [rangeOptionsById, setRangeOptionsById] = useState<Map<
+    number,
+    CartEquipmentOption
+  > | null>(null);
   const userClearedRangeRef = useRef(false);
   const autoCheckedKeyRef = useRef<string | null>(null);
 
@@ -256,11 +266,45 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
 
   const isRangeMode = rangeAvailableItems !== null;
 
+  useEffect(() => {
+    if (!isRangeMode || !appliedPeriod || !user || !canUseBooking) {
+      setRangeOptionsById(null);
+      return;
+    }
+    const numericId = Number(modelId);
+    const startIso = studioDatetimeLocalToUtcIso(appliedPeriod.startTime);
+    const endIso = studioDatetimeLocalToUtcIso(appliedPeriod.endTime);
+    if (
+      !Number.isInteger(numericId) ||
+      numericId <= 0 ||
+      !startIso ||
+      !endIso
+    ) {
+      setRangeOptionsById(null);
+      return;
+    }
+    let active = true;
+    void cartApi
+      .get_equipment_options(numericId, startIso, endIso)
+      .then((options) => {
+        if (!active) return;
+        setRangeOptionsById(new Map(options.map((opt) => [opt.id, opt])));
+      })
+      .catch(() => {
+        if (active) setRangeOptionsById(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isRangeMode, appliedPeriod, user, canUseBooking, modelId]);
+
   const itemsToRender = useMemo(() => {
-    return [...(isRangeMode ? (rangeAvailableItems ?? []) : items)].sort(
-      compareInventoryItems,
-    );
-  }, [isRangeMode, rangeAvailableItems, items]);
+    const list =
+      isRangeMode && rangeOptionsById === null
+        ? (rangeAvailableItems ?? [])
+        : items;
+    return [...list].sort(compareInventoryItems);
+  }, [isRangeMode, rangeOptionsById, rangeAvailableItems, items]);
 
   const selectedHistoryItem =
     itemsToRender.find((item) => item.id === selectedItemId) ??
@@ -705,8 +749,22 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                     </div>
                   ) : (
                     itemsToRender.map((item) => {
-                      const isAvailable = isRangeMode || item.available;
+                      const rangeOption = isRangeMode
+                        ? rangeOptionsById?.get(item.id)
+                        : undefined;
+                      const rangeConflicts = rangeOption?.conflicts ?? [];
                       const isOperable = item.available;
+                      const isBusyInRange =
+                        isRangeMode &&
+                        isOperable &&
+                        (rangeOption
+                          ? rangeOption.available === false
+                          : !rangeAvailableItems?.some(
+                              (freeItem) => freeItem.id === item.id,
+                            ));
+                      const isAvailable = isRangeMode
+                        ? isOperable && !isBusyInRange
+                        : isOperable;
                       const isToggling = togglingItemId === item.id;
 
                       return (
@@ -719,7 +777,9 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                               "ring-1 ring-primary",
                             isAvailable
                               ? "bg-green-50 dark:bg-green-950/20 border-green-200 dark:border-green-800"
-                              : "bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-800",
+                              : isBusyInRange
+                                ? "bg-amber-50/70 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/70"
+                                : "bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-800",
                           )}
                         >
                           {isAdmin && (
@@ -735,7 +795,11 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                             <span
                               className={cn(
                                 "size-2 shrink-0 rounded-full",
-                                isAvailable ? "bg-green-500" : "bg-red-500",
+                                isAvailable
+                                  ? "bg-green-500"
+                                  : isBusyInRange
+                                    ? "bg-amber-500"
+                                    : "bg-red-500",
                               )}
                             />
                             <Hash className="size-4 shrink-0 text-muted-foreground" />
@@ -749,15 +813,63 @@ function EquipmentDetail({ modelId }: { modelId: string }) {
                               "pointer-events-none relative col-start-1 row-start-2 pl-10 text-xs font-medium sm:col-start-2 sm:row-start-1 sm:rounded-full sm:px-2.5 sm:py-1 sm:font-semibold",
                               isAvailable
                                 ? "text-green-700 dark:text-green-300 sm:bg-green-100 sm:dark:bg-green-900/30"
-                                : "text-red-700 dark:text-red-300 sm:bg-red-100 sm:dark:bg-red-900/30",
+                                : isBusyInRange
+                                  ? "text-amber-800 dark:text-amber-300 sm:bg-amber-100 sm:dark:bg-amber-900/30"
+                                  : "text-red-700 dark:text-red-300 sm:bg-red-100 sm:dark:bg-red-900/30",
                             )}
                           >
                             {isRangeMode
-                              ? "Свободен в периоде"
+                              ? !isOperable
+                                ? "Неисправен"
+                                : isBusyInRange
+                                  ? "Занят в периоде"
+                                  : "Свободен в периоде"
                               : isOperable
                                 ? "Исправен"
                                 : "Неисправен"}
                           </span>
+
+                          {isBusyInRange && rangeConflicts.length > 0 && (
+                            <div className="relative z-10 col-span-full mt-1.5 space-y-1 pl-6 text-xs text-muted-foreground">
+                              {rangeConflicts.map((conflict) => {
+                                const handle = conflict.telegramUsername
+                                  ?.trim()
+                                  .replace(/^@/, "");
+                                return (
+                                  <div
+                                    key={`${conflict.bookingId}-${conflict.startTime}`}
+                                    className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5"
+                                  >
+                                    <span className="font-medium text-foreground">
+                                      {conflict.userName}
+                                    </span>
+                                    {handle && (
+                                      <a
+                                        href={`https://t.me/${encodeURIComponent(handle)}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="font-medium text-primary-text hover:underline"
+                                      >
+                                        {`@${handle}`}
+                                      </a>
+                                    )}
+                                    <span>
+                                      ·{" "}
+                                      {formatStudioRange(
+                                        conflict.startTime,
+                                        conflict.endTime,
+                                      )}
+                                    </span>
+                                    {conflict.status === "Pending" && (
+                                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                                        ожидает
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
 
                           {isAdmin && !isRangeMode && (
                             <div className="relative col-start-2 row-span-2 row-start-1 grid grid-cols-2 gap-1 sm:col-start-3 sm:row-span-1 sm:gap-2">

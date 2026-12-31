@@ -273,3 +273,74 @@ query AdminDashboardSummary {
 mutation CompleteOverdueBookings($before: DateTime!) {
   completeOverdueBookings(before: $before)
 }
+
+fragment EquipmentPresetFields on EquipmentPresetPayload {
+  id
+  name
+  description
+  defaultReason
+  isStudio
+  sortOrder
+  createdAt
+  updatedAt
+  items {
+    eqModelId
+    quantity
+    modelName
+    modelCategory
+    modelAccess
+    itemsCount
+  }
+}
+
+query EquipmentPresets {
+  equipmentPresets {
+    ...EquipmentPresetFields
+  }
+}
+
+mutation CreateStudioPreset($input: SaveEquipmentPresetInput!) {
+  createStudioPreset(input: $input) {
+    ...EquipmentPresetFields
+  }
+}
+
+mutation UpdateStudioPreset($id: Int!, $input: SaveEquipmentPresetInput!) {
+  updateStudioPreset(id: $id, input: $input) {
+    ...EquipmentPresetFields
+  }
+}
+
+mutation DeleteStudioPreset($id: Int!) {
+  deleteStudioPreset(id: $id)
+}
+
+mutation CreateMyPreset($input: SaveEquipmentPresetInput!) {
+  createMyPreset(input: $input) {
+    ...EquipmentPresetFields
+  }
+}
+
+mutation CreateMyPresetFromCart(
+  $name: String!
+  $description: String
+  $includeReason: Boolean!
+) {
+  createMyPresetFromCart(
+    name: $name
+    description: $description
+    includeReason: $includeReason
+  ) {
+    ...EquipmentPresetFields
+  }
+}
+
+mutation UpdateMyPreset($id: Int!, $input: SaveEquipmentPresetInput!) {
+  updateMyPreset(id: $id, input: $input) {
+    ...EquipmentPresetFields
+  }
+}
+
+mutation DeleteMyPreset($id: Int!) {
+  deleteMyPreset(id: $id)
+}

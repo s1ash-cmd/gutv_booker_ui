@@ -1073,3 +1073,68 @@ test("repeated conflict 4 -> 5 -> 6 preserves initial rev-4 edits across refresh
     "Unlocked after keep-remote",
   );
 });
+
+test("applySelectionsToCart updates items and applies new dates while preserving unsaved comment on merge", async () => {
+  const env = environment(1);
+  env.api.apply_selections_to_cart = async (input) => {
+    env.calls.push(
+      `apply:${input.replaceCart ? "replace" : "merge"}:${input.selections.length}`,
+    );
+    return {
+      id: 1,
+      editingBookingId: null,
+      revision: 2,
+      reason: input.reason ?? "server reason",
+      startTime: input.startTime ?? "2026-10-10T09:00:00Z",
+      endTime: input.endTime ?? "2026-10-10T18:00:00Z",
+      comment: "server comment",
+      updatedAt: "2026-10-02T00:00:00Z",
+      items: [
+        {
+          id: 1,
+          eqModelId: 1,
+          quantity: 1,
+          model,
+          selectedItemIds: [11],
+        },
+        {
+          id: 2,
+          eqModelId: 2,
+          quantity: 1,
+          model: secondModel,
+          selectedItemIds: [22],
+        },
+      ],
+    };
+  };
+
+  const store = env.create();
+  await store.refreshCart();
+  store.updateCartDraft({
+    comment: "unsaved local comment",
+    startTime: "2026-10-10T12:00",
+    endTime: "2026-10-10T15:00",
+  });
+
+  await store.applySelectionsToCart({
+    selections: [{ eqModelId: 2, selectedItemIds: [22] }],
+    replaceCart: false,
+    startTime: "2026-10-15T07:00:00Z",
+    endTime: "2026-10-15T15:00:00Z",
+  });
+
+  const snap = store.getSnapshot();
+  assert.equal(Object.keys(snap.cart).length, 2);
+  assert.equal(snap.cartDraft.startTime, "2026-10-15T10:00");
+  assert.equal(snap.cartDraft.endTime, "2026-10-15T18:00");
+  assert.equal(snap.cartDraft.comment, "unsaved local comment");
+
+  // Replacing clears dirty local comment.
+  await store.applySelectionsToCart({
+    selections: [{ eqModelId: 2, selectedItemIds: [22] }],
+    replaceCart: true,
+    reason: "Интервью",
+  });
+  assert.equal(store.getSnapshot().cartDraft.reason, "Интервью");
+  assert.equal(store.getSnapshot().cartDraft.comment, "server comment");
+});

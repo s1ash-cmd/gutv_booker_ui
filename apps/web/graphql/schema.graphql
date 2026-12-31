@@ -184,12 +184,22 @@ type Cart {
   items: [CartItem!]!
 }
 
+type CartEquipmentConflict {
+  bookingId: Int!
+  userName: String!
+  telegramUsername: String
+  startTime: DateTime!
+  endTime: DateTime!
+  status: BookingStatus!
+}
+
 type CartEquipmentOption {
   id: Int!
   inventoryNumber: String!
   operable: Boolean!
   available: Boolean
   archived: Boolean!
+  conflicts: [CartEquipmentConflict!]!
 }
 
 type CartItem {
@@ -256,6 +266,27 @@ type EquipmentCatalogEntry {
   access: EqAccess!
   attributesJson: String!
   itemsCount: Int!
+}
+
+type EquipmentPresetItemPayload {
+  eqModelId: Int!
+  quantity: Int!
+  modelName: String!
+  modelCategory: EqCategory!
+  modelAccess: EqAccess!
+  itemsCount: Int!
+}
+
+type EquipmentPresetPayload {
+  id: Int!
+  name: String!
+  description: String!
+  defaultReason: String
+  isStudio: Boolean!
+  sortOrder: Int!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  items: [EquipmentPresetItemPayload!]!
 }
 
 type EquipmentUsageEntry {
@@ -357,6 +388,14 @@ type Mutation {
   clearCart(expectedEditingBookingId: Int expectedEditingRevision: Int expectedCartRevision: Int): Boolean! @authorize @cost(weight: "10")
   addBookingItemsToCart(bookingId: Int! replaceCart: Boolean! = false expectedCartRevision: Int): Cart! @authorize @cost(weight: "10")
   prepareBookingEdit(bookingId: Int! replaceCart: Boolean! = false expectedCartRevision: Int): Cart! @authorize @cost(weight: "10")
+  applySelectionsToCart(selections: [CartItemSelectionInput!]! replaceCart: Boolean! = false startTime: DateTime endTime: DateTime reason: String expectedCartRevision: Int): Cart! @authorize @cost(weight: "10")
+  createStudioPreset(input: SaveEquipmentPresetInput!): EquipmentPresetPayload! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  updateStudioPreset(id: Int! input: SaveEquipmentPresetInput!): EquipmentPresetPayload! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  deleteStudioPreset(id: Int!): Boolean! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
+  createMyPreset(input: SaveEquipmentPresetInput!): EquipmentPresetPayload! @authorize @cost(weight: "10")
+  createMyPresetFromCart(name: String! description: String includeReason: Boolean! = true): EquipmentPresetPayload! @authorize @cost(weight: "10")
+  updateMyPreset(id: Int! input: SaveEquipmentPresetInput!): EquipmentPresetPayload! @authorize @cost(weight: "10")
+  deleteMyPreset(id: Int!): Boolean! @authorize @cost(weight: "10")
   publishAnnouncement(title: String! body: String! requestId: UUID! imageBase64: String): Announcement! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
   deleteAnnouncement(id: Int!): Boolean! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
   uploadFeedbackPhoto(requestId: UUID! position: Int! name: String! imageBase64: String!): Boolean! @authorize @cost(weight: "10")
@@ -417,6 +456,7 @@ type Query {
   myFeedback(id: Int!): FeedbackItem! @authorize @cost(weight: "10")
   adminFeedback(id: Int!): FeedbackItem! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
   feedbackPhoto(id: Int!): String! @authorize @cost(weight: "10")
+  equipmentPresets: [EquipmentPresetPayload!]! @cost(weight: "10")
   adminDashboardSummary: AdminDashboardSummary! @authorize(roles: [ "Admin" ]) @cost(weight: "10")
 }
 
@@ -481,6 +521,24 @@ type UserSessionPayload {
 input BooleanOperationFilterInput {
   eq: Boolean @cost(weight: "10")
   neq: Boolean @cost(weight: "10")
+}
+
+input CartItemSelectionInput {
+  eqModelId: Int!
+  selectedItemIds: [Int!]!
+}
+
+input PresetEquipmentInput {
+  eqModelId: Int!
+  quantity: Int!
+}
+
+input SaveEquipmentPresetInput {
+  name: String!
+  description: String
+  defaultReason: String
+  sortOrder: Int
+  items: [PresetEquipmentInput!]!
 }
 
 input CreateBookingEquipmentInput {

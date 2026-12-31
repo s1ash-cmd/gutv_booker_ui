@@ -32,12 +32,36 @@ export interface UpdateCartDetailsDto {
   comment?: string | null;
 }
 
+export interface CartEquipmentConflict {
+  bookingId: number;
+  userName: string;
+  telegramUsername: string | null;
+  startTime: string;
+  endTime: string;
+  status: string;
+}
+
 export interface CartEquipmentOption {
   id: number;
   inventoryNumber: string;
   operable: boolean;
   available: boolean | null;
   archived?: boolean;
+  conflicts?: CartEquipmentConflict[];
+}
+
+export interface CartItemSelectionInputDto {
+  eqModelId: number;
+  selectedItemIds: number[];
+}
+
+export interface ApplySelectionsToCartInputDto {
+  selections: CartItemSelectionInputDto[];
+  replaceCart?: boolean;
+  startTime?: string | null;
+  endTime?: string | null;
+  reason?: string | null;
+  expectedCartRevision?: number | null;
 }
 
 export interface CreateBookingFromCartResponseDto extends BookingResponseDto {}

@@ -1,4 +1,5 @@
 import type {
+  ApplySelectionsToCartInputDto,
   CartEquipmentOption,
   CartResponseDto,
   UpdateCartDetailsDto,
@@ -259,7 +260,21 @@ export const cartApi = {
       `query CartEquipmentOptionsBatch($eqModelIds: [Int!]!, $start: DateTime, $end: DateTime) {
         cartEquipmentOptionsBatch(eqModelIds: $eqModelIds, start: $start, end: $end) {
           modelId
-          options { id inventoryNumber operable available archived }
+          options {
+            id
+            inventoryNumber
+            operable
+            available
+            archived
+            conflicts {
+              bookingId
+              userName
+              telegramUsername
+              startTime
+              endTime
+              status
+            }
+          }
         }
       }`,
       { eqModelIds: uniqueIds, start, end },
@@ -282,7 +297,19 @@ export const cartApi = {
     }>(
       `query CartEquipmentOptions($eqModelId: Int!, $start: DateTime, $end: DateTime) {
         cartEquipmentOptions(eqModelId: $eqModelId, start: $start, end: $end) {
-          id inventoryNumber operable available archived
+          id
+          inventoryNumber
+          operable
+          available
+          archived
+          conflicts {
+            bookingId
+            userName
+            telegramUsername
+            startTime
+            endTime
+            status
+          }
         }
       }`,
       { eqModelId, start, end },
@@ -494,6 +521,49 @@ export const cartApi = {
     );
 
     return mapCart(data.prepareBookingEdit);
+  },
+
+  apply_selections_to_cart: async (input: ApplySelectionsToCartInputDto) => {
+    const hasCartRev =
+      input.expectedCartRevision !== undefined &&
+      input.expectedCartRevision !== null;
+    const data = await authenticatedGraphqlRequest<{
+      applySelectionsToCart: GraphqlCart;
+    }>(
+      `
+        mutation ApplySelectionsToCart(
+          $selections: [CartItemSelectionInput!]!
+          $replaceCart: Boolean!
+          $startTime: DateTime
+          $endTime: DateTime
+          $reason: String
+          ${hasCartRev ? "$expectedCartRevision: Int" : ""}
+        ) {
+          applySelectionsToCart(
+            selections: $selections
+            replaceCart: $replaceCart
+            startTime: $startTime
+            endTime: $endTime
+            reason: $reason
+            ${hasCartRev ? "expectedCartRevision: $expectedCartRevision" : ""}
+          ) {
+            ${cartFields}
+          }
+        }
+      `,
+      {
+        selections: input.selections,
+        replaceCart: Boolean(input.replaceCart),
+        startTime: input.startTime ?? null,
+        endTime: input.endTime ?? null,
+        reason: input.reason ?? null,
+        ...(hasCartRev
+          ? { expectedCartRevision: input.expectedCartRevision }
+          : {}),
+      },
+    );
+
+    return mapCart(data.applySelectionsToCart);
   },
 
   create_booking_from_cart: async (expectedCartRevision?: number | null) => {

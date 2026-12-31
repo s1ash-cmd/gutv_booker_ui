@@ -1,5 +1,6 @@
 import type { BookingResponseDto } from "../app/models/booking/booking";
 import type {
+  ApplySelectionsToCartInputDto,
   CartDetailsDto,
   CartResponseDto,
   UpdateCartDetailsDto,
@@ -81,6 +82,9 @@ type CartApi = {
     bookingId: number,
     replaceCart?: boolean,
     expectedCartRevision?: number | null,
+  ): Promise<CartResponseDto>;
+  apply_selections_to_cart?(
+    input: ApplySelectionsToCartInputDto,
   ): Promise<CartResponseDto>;
   set_cart_details(
     details: UpdateCartDetailsDto,
@@ -680,6 +684,30 @@ export function createCartStore(api: CartApi, options: CartStoreOptions) {
             : api.prepare_booking_edit(bookingId, replaceCart),
         true,
       ),
+    applySelectionsToCart: (input: ApplySelectionsToCartInputDto) =>
+      enqueue(async (check) => {
+        if (!api.apply_selections_to_cart) {
+          throw new Error("Применение комплекта не поддерживается");
+        }
+        const remote = await api.apply_selections_to_cart({
+          ...input,
+          ...(state.cartRevision !== null
+            ? { expectedCartRevision: state.cartRevision }
+            : {}),
+        });
+        check();
+        const replaceCart = Boolean(input.replaceCart);
+        if (!replaceCart) {
+          if (input.startTime && input.endTime) {
+            dirtyFields.delete("startTime");
+            dirtyFields.delete("endTime");
+          }
+          if (input.reason?.trim() && !state.cartDraft.reason.trim()) {
+            dirtyFields.delete("reason");
+          }
+        }
+        applyCart(remote, replaceCart);
+      }),
     setCartDetails: (details: UpdateCartDetailsDto) =>
       remoteCartOperation(() =>
         api.set_cart_details(details, currentEditGuard()),

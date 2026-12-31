@@ -135,11 +135,17 @@ export function useEquipmentBooking(
         return;
       }
       if (!item.operable || item.available === false) {
+        const holder = item.conflicts?.[0]?.userName;
         toast.error(
           !item.operable
             ? "Экземпляр неисправен"
-            : "Экземпляр занят в выбранный период",
+            : holder
+              ? `Экземпляр занят в выбранный период (${holder})`
+              : "Экземпляр занят в выбранный период",
         );
+        if (item.operable && item.conflicts && item.conflicts.length > 0) {
+          setPickerModel(model);
+        }
         return;
       }
       await setItemSelection(model.id, [item.id]);

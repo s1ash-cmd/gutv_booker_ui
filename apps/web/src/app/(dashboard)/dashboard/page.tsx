@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Layers,
   MessageSquare,
   Package,
   RefreshCw,
@@ -347,6 +348,12 @@ function DashboardSummaryContent() {
                 className={cn("mr-1.5 size-4", refreshing && "animate-spin")}
               />
               Обновить
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/dashboard/presets">
+                <Layers className="mr-1.5 size-4" />
+                Комплекты
+              </Link>
             </Button>
             <Button asChild size="sm">
               <Link href="/calendar/new">

@@ -97,6 +97,7 @@ function CartCoreBridge({
       resolveDraftConflictApplyLocal: store.resolveDraftConflictApplyLocal,
       addBookingItemsToCart: store.addBookingItemsToCart,
       prepareBookingEdit: store.prepareBookingEdit,
+      applySelectionsToCart: store.applySelectionsToCart,
       setCartDetails: store.setCartDetails,
       createBookingFromCart: store.createBookingFromCart,
       updateBookingFromCart: store.updateBookingFromCart,

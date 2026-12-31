@@ -3,6 +3,19 @@
 type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
 /** Internal type. DO NOT USE DIRECTLY. */
 export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
+export type PresetEquipmentInput = {
+  eqModelId: number;
+  quantity: number;
+};
+
+export type SaveEquipmentPresetInput = {
+  name: string;
+  description: string | null | undefined;
+  defaultReason: string | null | undefined;
+  sortOrder: number | null | undefined;
+  items: Array<PresetEquipmentInput>;
+};
+
 export type BookingStatus =
   | 'Pending'
   | 'Cancelled'
@@ -145,6 +158,66 @@ export type CompleteOverdueBookingsMutationVariables = Exact<{
 
 export type CompleteOverdueBookingsMutation = { completeOverdueBookings: number };
 
+export type EquipmentPresetFieldsFragment = { id: number, name: string, description: string, defaultReason: string | null, isStudio: boolean, sortOrder: number, createdAt: string, updatedAt: string, items: Array<{ eqModelId: number, quantity: number, modelName: string, modelCategory: EqCategory, modelAccess: EqAccess, itemsCount: number }> };
+
+export type EquipmentPresetsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type EquipmentPresetsQuery = { equipmentPresets: Array<{ id: number, name: string, description: string, defaultReason: string | null, isStudio: boolean, sortOrder: number, createdAt: string, updatedAt: string, items: Array<{ eqModelId: number, quantity: number, modelName: string, modelCategory: EqCategory, modelAccess: EqAccess, itemsCount: number }> }> };
+
+export type CreateStudioPresetMutationVariables = Exact<{
+  input: SaveEquipmentPresetInput;
+}>;
+
+
+export type CreateStudioPresetMutation = { createStudioPreset: { id: number, name: string, description: string, defaultReason: string | null, isStudio: boolean, sortOrder: number, createdAt: string, updatedAt: string, items: Array<{ eqModelId: number, quantity: number, modelName: string, modelCategory: EqCategory, modelAccess: EqAccess, itemsCount: number }> } };
+
+export type UpdateStudioPresetMutationVariables = Exact<{
+  id: number;
+  input: SaveEquipmentPresetInput;
+}>;
+
+
+export type UpdateStudioPresetMutation = { updateStudioPreset: { id: number, name: string, description: string, defaultReason: string | null, isStudio: boolean, sortOrder: number, createdAt: string, updatedAt: string, items: Array<{ eqModelId: number, quantity: number, modelName: string, modelCategory: EqCategory, modelAccess: EqAccess, itemsCount: number }> } };
+
+export type DeleteStudioPresetMutationVariables = Exact<{
+  id: number;
+}>;
+
+
+export type DeleteStudioPresetMutation = { deleteStudioPreset: boolean };
+
+export type CreateMyPresetMutationVariables = Exact<{
+  input: SaveEquipmentPresetInput;
+}>;
+
+
+export type CreateMyPresetMutation = { createMyPreset: { id: number, name: string, description: string, defaultReason: string | null, isStudio: boolean, sortOrder: number, createdAt: string, updatedAt: string, items: Array<{ eqModelId: number, quantity: number, modelName: string, modelCategory: EqCategory, modelAccess: EqAccess, itemsCount: number }> } };
+
+export type CreateMyPresetFromCartMutationVariables = Exact<{
+  name: string;
+  description: string | null | undefined;
+  includeReason: boolean;
+}>;
+
+
+export type CreateMyPresetFromCartMutation = { createMyPresetFromCart: { id: number, name: string, description: string, defaultReason: string | null, isStudio: boolean, sortOrder: number, createdAt: string, updatedAt: string, items: Array<{ eqModelId: number, quantity: number, modelName: string, modelCategory: EqCategory, modelAccess: EqAccess, itemsCount: number }> } };
+
+export type UpdateMyPresetMutationVariables = Exact<{
+  id: number;
+  input: SaveEquipmentPresetInput;
+}>;
+
+
+export type UpdateMyPresetMutation = { updateMyPreset: { id: number, name: string, description: string, defaultReason: string | null, isStudio: boolean, sortOrder: number, createdAt: string, updatedAt: string, items: Array<{ eqModelId: number, quantity: number, modelName: string, modelCategory: EqCategory, modelAccess: EqAccess, itemsCount: number }> } };
+
+export type DeleteMyPresetMutationVariables = Exact<{
+  id: number;
+}>;
+
+
+export type DeleteMyPresetMutation = { deleteMyPreset: boolean };
+
 export const EquipmentCatalogDocument = "query EquipmentCatalog($onlyMine: Boolean!) {\n  equipmentCatalog(onlyMine: $onlyMine) {\n    id\n    name\n    description\n    category\n    access\n    attributesJson\n    itemsCount\n  }\n}";
 
 export const EquipmentInventoryCountsDocument = "query EquipmentInventoryCounts {\n  equipmentCatalog(onlyMine: false) {\n    id\n    itemsCount\n  }\n}";
@@ -170,5 +243,21 @@ export const EquipmentRecommendationsDocument = "query EquipmentRecommendations 
 export const AdminDashboardSummaryDocument = "fragment AdminDashboardBookingFields on AdminDashboardBooking {\n  id\n  revision\n  reason\n  startTime\n  endTime\n  status\n  equipmentCount\n  hasWarnings\n  userName\n  login\n  userRole\n  userAvatarSeed\n  userAvatarUrl\n}\n\nquery AdminDashboardSummary {\n  adminDashboardSummary {\n    generatedAt\n    pendingBookingsCount\n    overdueBookingsCount\n    oldOverdueBookingsCount\n    activeBookingsCount\n    todayPickupsCount\n    todayReturnsCount\n    newFeedbackCount\n    inProgressFeedbackCount\n    equipmentModelsCount\n    equipmentUnitsCount\n    inoperableUnitsCount\n    totalUsersCount\n    bannedUsersCount\n    pendingBookings {\n      ...AdminDashboardBookingFields\n    }\n    overdueBookings {\n      ...AdminDashboardBookingFields\n    }\n    todaySchedule {\n      ...AdminDashboardBookingFields\n    }\n    openFeedback {\n      id\n      kind\n      subject\n      status\n      createdAt\n      authorName\n      authorLogin\n    }\n  }\n}";
 
 export const CompleteOverdueBookingsDocument = "mutation CompleteOverdueBookings($before: DateTime!) {\n  completeOverdueBookings(before: $before)\n}";
+
+export const EquipmentPresetsDocument = "fragment EquipmentPresetFields on EquipmentPresetPayload {\n  id\n  name\n  description\n  defaultReason\n  isStudio\n  sortOrder\n  createdAt\n  updatedAt\n  items {\n    eqModelId\n    quantity\n    modelName\n    modelCategory\n    modelAccess\n    itemsCount\n  }\n}\n\nquery EquipmentPresets {\n  equipmentPresets {\n    ...EquipmentPresetFields\n  }\n}";
+
+export const CreateStudioPresetDocument = "fragment EquipmentPresetFields on EquipmentPresetPayload {\n  id\n  name\n  description\n  defaultReason\n  isStudio\n  sortOrder\n  createdAt\n  updatedAt\n  items {\n    eqModelId\n    quantity\n    modelName\n    modelCategory\n    modelAccess\n    itemsCount\n  }\n}\n\nmutation CreateStudioPreset($input: SaveEquipmentPresetInput!) {\n  createStudioPreset(input: $input) {\n    ...EquipmentPresetFields\n  }\n}";
+
+export const UpdateStudioPresetDocument = "fragment EquipmentPresetFields on EquipmentPresetPayload {\n  id\n  name\n  description\n  defaultReason\n  isStudio\n  sortOrder\n  createdAt\n  updatedAt\n  items {\n    eqModelId\n    quantity\n    modelName\n    modelCategory\n    modelAccess\n    itemsCount\n  }\n}\n\nmutation UpdateStudioPreset($id: Int!, $input: SaveEquipmentPresetInput!) {\n  updateStudioPreset(id: $id, input: $input) {\n    ...EquipmentPresetFields\n  }\n}";
+
+export const DeleteStudioPresetDocument = "mutation DeleteStudioPreset($id: Int!) {\n  deleteStudioPreset(id: $id)\n}";
+
+export const CreateMyPresetDocument = "fragment EquipmentPresetFields on EquipmentPresetPayload {\n  id\n  name\n  description\n  defaultReason\n  isStudio\n  sortOrder\n  createdAt\n  updatedAt\n  items {\n    eqModelId\n    quantity\n    modelName\n    modelCategory\n    modelAccess\n    itemsCount\n  }\n}\n\nmutation CreateMyPreset($input: SaveEquipmentPresetInput!) {\n  createMyPreset(input: $input) {\n    ...EquipmentPresetFields\n  }\n}";
+
+export const CreateMyPresetFromCartDocument = "fragment EquipmentPresetFields on EquipmentPresetPayload {\n  id\n  name\n  description\n  defaultReason\n  isStudio\n  sortOrder\n  createdAt\n  updatedAt\n  items {\n    eqModelId\n    quantity\n    modelName\n    modelCategory\n    modelAccess\n    itemsCount\n  }\n}\n\nmutation CreateMyPresetFromCart($name: String!, $description: String, $includeReason: Boolean!) {\n  createMyPresetFromCart(\n    name: $name\n    description: $description\n    includeReason: $includeReason\n  ) {\n    ...EquipmentPresetFields\n  }\n}";
+
+export const UpdateMyPresetDocument = "fragment EquipmentPresetFields on EquipmentPresetPayload {\n  id\n  name\n  description\n  defaultReason\n  isStudio\n  sortOrder\n  createdAt\n  updatedAt\n  items {\n    eqModelId\n    quantity\n    modelName\n    modelCategory\n    modelAccess\n    itemsCount\n  }\n}\n\nmutation UpdateMyPreset($id: Int!, $input: SaveEquipmentPresetInput!) {\n  updateMyPreset(id: $id, input: $input) {\n    ...EquipmentPresetFields\n  }\n}";
+
+export const DeleteMyPresetDocument = "mutation DeleteMyPreset($id: Int!) {\n  deleteMyPreset(id: $id)\n}";
 
 export const BookingDetailsFields = "\n  id\n  revision\n  reason\n  creationTime\n  startTime\n  endTime\n  status\n  warningsJson\n  comment\n  adminComment\n  user {\n    id\n    name\n    login\n    role\n    avatarSeed\n    avatarUrl\n    telegramUsername\n  }\n  bookingItems {\n    id\n    eqItemId\n    startDate\n    endDate\n    isReturned\n    isExplicitlySelected\n    eqItem {\n      inventoryNumber\n      eqModel {\n        id\n        name\n        category\n      }\n    }\n  }\n";

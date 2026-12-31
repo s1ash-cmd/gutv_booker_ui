@@ -194,3 +194,19 @@ export function formatStudioDateKey(date: Date): string {
 export function formatStudioYear(date: Date): string {
   return studioYearFormatter.format(date);
 }
+
+export function formatStudioRange(
+  startValue: string | Date,
+  endValue: string | Date,
+): string {
+  const start =
+    typeof startValue === "string" ? new Date(startValue) : startValue;
+  const end = typeof endValue === "string" ? new Date(endValue) : endValue;
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return `${String(startValue)} – ${String(endValue)}`;
+  }
+  if (formatStudioDateKey(start) === formatStudioDateKey(end)) {
+    return `${formatStudioDayTime(start)}–${formatStudioTime(end)} МСК`;
+  }
+  return `${formatStudioDayTime(start)} – ${formatStudioDayTime(end)} МСК`;
+}

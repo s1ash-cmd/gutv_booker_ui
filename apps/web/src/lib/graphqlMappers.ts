@@ -77,7 +77,7 @@ export function mapEquipmentCategory(value: GraphqlEquipmentModel["category"]) {
   return categoryMap[String(value)] ?? EquipmentCategory.Other;
 }
 
-function mapEquipmentAccess(value: GraphqlEquipmentModel["access"]) {
+export function mapEquipmentAccess(value: GraphqlEquipmentModel["access"]) {
   if (typeof value === "number") {
     return value as EquipmentAccess;
   }

@@ -2,24 +2,30 @@
 
 import {
   AlertTriangle,
+  BookmarkPlus,
   Calendar,
   CalendarDays,
   ChevronLeft,
   Clock,
+  Layers,
   Package,
   PackageSearch,
   ShoppingCart,
   Trash2,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import type { CartEquipmentOption } from "@/app/models/cart/cart";
+import type { EquipmentPresetDto } from "@/app/models/preset/preset";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { BookingPeriodPicker } from "@/components/equipment/BookingPeriodPicker";
 import { categoryIcons } from "@/components/equipment/categoryIcons";
 import { InventorySelection } from "@/components/equipment/InventorySelection";
 import { staggerStyle } from "@/components/motion/MotionPrimitives";
+import { PresetsSection } from "@/components/presets/PresetsSection";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -47,10 +53,19 @@ import {
   formatStudioTime,
   studioDatetimeLocalToUtcIso,
 } from "@/lib/dateFormat";
+import { presetApi } from "@/lib/presetApi";
 import { invalidateBookingCaches } from "@/lib/queryCache";
 import { canBookEquipment } from "@/lib/roles";
 import { getErrorMessage } from "@/lib/userFacingMessages";
 import { cn } from "@/lib/utils";
+
+const SaveCartPresetDialog = dynamic(
+  () =>
+    import("@/components/presets/SaveCartPresetDialog").then(
+      (mod) => mod.SaveCartPresetDialog,
+    ),
+  { ssr: false },
+);
 
 const modelPluralRules = new Intl.PluralRules("ru");
 const modelForms: Record<string, string> = {
@@ -92,6 +107,7 @@ function isReplaceRequiredError(err: unknown): boolean {
 
 export default function CartPage() {
   const {
+    cartDetails,
     updateQuantity,
     setItemSelection,
     clearCart,
@@ -118,6 +134,10 @@ export default function CartPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [revisionConflict, setRevisionConflict] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [showSavePresetDialog, setShowSavePresetDialog] = useState(false);
+  const [showPresetsPanel, setShowPresetsPanel] = useState(false);
+  const [presets, setPresets] = useState<EquipmentPresetDto[]>([]);
+  const [presetReload, setPresetReload] = useState(0);
   const [reloadActualConfirm, setReloadActualConfirm] = useState<{
     bookingId: number;
     message: string;
@@ -128,6 +148,31 @@ export default function CartPage() {
     new Set(),
   );
   const canUseBooking = canBookEquipment(user?.role);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refetch presets when the signed-in user changes.
+  useEffect(() => {
+    if (!isAuth || !canUseBooking) return;
+    let active = true;
+    const force = presetReload > 0;
+    const cached = !force ? presetApi.peek_list() : null;
+    if (cached) {
+      setPresets(cached.data);
+      if (cached.fresh) {
+        return () => {
+          active = false;
+        };
+      }
+    }
+    void presetApi.list({ force }).then(
+      (data) => {
+        if (active) setPresets(data);
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [isAuth, canUseBooking, user?.id, presetReload]);
 
   const cartItems = getCartItems();
   const selectedUnits = cartItems.reduce(
@@ -645,6 +690,16 @@ export default function CartPage() {
             </div>
           </div>
           {clearConfirmDialog}
+          {!editingBookingId && presets.length > 0 && (
+            <div className="mt-6">
+              <PresetsSection
+                presets={presets}
+                period={{ startTime, endTime }}
+                navigateToCart={false}
+                onPresetsChanged={() => setPresetReload((value) => value + 1)}
+              />
+            </div>
+          )}
         </div>
       </main>
     );
@@ -715,14 +770,53 @@ export default function CartPage() {
                 </Link>
               </Button>
             ) : (
-              <span
-                key={selectedUnits}
-                className="design-count-pop shrink-0 rounded-md border border-border px-2 py-1 text-xs tabular-nums text-muted-foreground"
-              >
-                {selectedUnits} ед.
-              </span>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                {presets.length > 0 && (
+                  <Button
+                    type="button"
+                    variant={showPresetsPanel ? "secondary" : "outline"}
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs"
+                    disabled={loading || isCartUpdating}
+                    onClick={() => setShowPresetsPanel((current) => !current)}
+                  >
+                    <Layers className="size-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Комплекты</span>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  disabled={loading || isCartUpdating || cartItems.length === 0}
+                  onClick={() => setShowSavePresetDialog(true)}
+                  title="Сохранить текущий набор моделей как личный шаблон"
+                >
+                  <BookmarkPlus className="size-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">В шаблон</span>
+                </Button>
+                <span
+                  key={selectedUnits}
+                  className="design-count-pop shrink-0 rounded-md border border-border px-2 py-1 text-xs tabular-nums text-muted-foreground"
+                >
+                  {selectedUnits} ед.
+                </span>
+              </div>
             )}
           </div>
+
+          {!editingBookingId && showPresetsPanel && presets.length > 0 && (
+            <div className="mb-5 rounded-xl border border-border/70 bg-secondary/20 p-4">
+              <PresetsSection
+                presets={presets}
+                period={{ startTime, endTime }}
+                navigateToCart={false}
+                onApplied={() => setShowPresetsPanel(false)}
+                onPresetsChanged={() => setPresetReload((value) => value + 1)}
+              />
+            </div>
+          )}
 
           <ul className="divide-y divide-border">
             {cartItems.map((item, index) => {
@@ -1133,6 +1227,25 @@ export default function CartPage() {
         </form>
         {clearConfirmDialog}
         {reloadActualConfirmDialog}
+        {!editingBookingId && showSavePresetDialog && (
+          <SaveCartPresetDialog
+            open={showSavePresetDialog}
+            cartItems={cartItems.map((item) => ({
+              eqModelId: item.model.id,
+              quantity:
+                item.selectedItemIds.length > 0
+                  ? item.selectedItemIds.length
+                  : item.quantity,
+            }))}
+            draftReason={reason}
+            savedServerReason={cartDetails.reason}
+            onOpenChange={setShowSavePresetDialog}
+            onSaved={(saved) => {
+              toast.success(`Шаблон «${saved.name}» сохранён`);
+              setPresetReload((value) => value + 1);
+            }}
+          />
+        )}
       </div>
     </main>
   );
